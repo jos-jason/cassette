@@ -6,10 +6,15 @@ import 'data/settings.dart';
 import 'domain/collections.dart';
 import 'domain/models.dart';
 import 'domain/sorting.dart';
+import 'playback/audio_handler.dart';
 import 'sync/engine/clock.dart';
 
 /// Loaded in `main` before the app starts, then injected with an override.
 final settingsProvider = Provider<Settings>((ref) => throw UnimplementedError('override in main'));
+
+/// Created in `main` (audio_service must start before the UI).
+final audioHandlerProvider =
+    Provider<CassetteAudioHandler>((ref) => throw UnimplementedError('override in main'));
 
 final databaseProvider = Provider<CassetteDatabase>((ref) {
   final db = CassetteDatabase();
