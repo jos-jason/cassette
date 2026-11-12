@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import '../../domain/models.dart';
 import '../byte_source.dart';
+import '../mp4/boxes.dart';
+import '../text.dart';
 
 /// Chapters from MP4-family files (.m4b, .m4a, .mp4).
 ///
@@ -15,8 +17,8 @@ import '../byte_source.dart';
 ///
 /// The chapter track is preferred when present, matching AVFoundation.
 Future<List<Chapter>> readMp4Chapters(ByteSource src) async {
-  final moov = await _readMoov(src);
-  final boxes = _children(moov, 0, moov.length);
+  final moov = await readMoov(src);
+  final boxes = children(moov, 0, moov.length);
   final fromTrack = await _chapterTrack(src, moov, boxes);
   return fromTrack.isNotEmpty ? fromTrack : _chpl(moov, boxes);
 }
@@ -24,127 +26,36 @@ Future<List<Chapter>> readMp4Chapters(ByteSource src) async {
 /// Only the Nero `chpl` list, ignoring any chapter track. For tests and
 /// diagnostics; the app uses [readMp4Chapters].
 Future<List<Chapter>> readNeroChapters(ByteSource src) async {
-  final moov = await _readMoov(src);
-  return _chpl(moov, _children(moov, 0, moov.length));
+  final moov = await readMoov(src);
+  return _chpl(moov, children(moov, 0, moov.length));
 }
 
-Future<Uint8List> _readMoov(ByteSource src) async {
-  final moov = await _findTopLevel(src, 'moov');
-  if (moov == null) throw MediaFormatException('no moov box');
-  if (moov.payloadSize > _maxMoovBytes) {
-    throw MediaFormatException('moov box too large (${moov.payloadSize} bytes)');
-  }
-  return src.read(moov.payloadOffset, moov.payloadSize);
-}
-
-List<Chapter> _chpl(Uint8List moov, List<_Box> boxes) {
-  final udta = _first(boxes, 'udta');
+List<Chapter> _chpl(Uint8List moov, List<Mp4Box> boxes) {
+  final udta = firstOf(boxes, 'udta');
   if (udta == null) return const [];
-  final chpl = _first(_children(moov, udta.payloadOffset, udta.end), 'chpl');
+  final chpl = firstOf(children(moov, udta.payloadOffset, udta.end), 'chpl');
   if (chpl == null) return const [];
   return _parseChpl(Uint8List.sublistView(moov, chpl.payloadOffset, chpl.end));
 }
 
-/// The moov box holds only metadata and sample tables; tens of MB at most,
-/// even for 50-hour books. Refuse anything absurd rather than allocate it.
-const _maxMoovBytes = 256 * 1024 * 1024;
-
-/// A box's position: [payloadOffset] is just past its header.
-class _Box {
-  _Box(this.type, this.offset, this.headerSize, this.size);
-
-  final String type;
-  final int offset;
-  final int headerSize;
-  final int size;
-
-  int get payloadOffset => offset + headerSize;
-  int get payloadSize => size - headerSize;
-  int get end => offset + size;
-}
-
-/// Walks the top level of the file, reading only box headers, so a large
-/// `mdat` before the `moov` is skipped without being read.
-Future<_Box?> _findTopLevel(ByteSource src, String type) async {
-  var pos = 0;
-  while (pos + 8 <= src.length) {
-    final header = Cursor(await src.read(pos, 16));
-    var size = header.u32();
-    final t = header.fourcc();
-    var headerSize = 8;
-    if (size == 1) {
-      size = header.u64();
-      headerSize = 16;
-    } else if (size == 0) {
-      size = src.length - pos;
-    }
-    if (size < headerSize) throw MediaFormatException('bad box size $size at $pos');
-    if (t == type) return _Box(t, pos, headerSize, size);
-    pos += size;
-  }
-  return null;
-}
-
-/// The direct children of the box payload in `bytes[start, end)`.
-List<_Box> _children(Uint8List bytes, int start, int end) {
-  final out = <_Box>[];
-  var pos = start;
-  while (pos + 8 <= end) {
-    final c = Cursor(bytes, pos);
-    var size = c.u32();
-    final type = c.fourcc();
-    var headerSize = 8;
-    if (size == 1) {
-      size = c.u64();
-      headerSize = 16;
-    } else if (size == 0) {
-      size = end - pos;
-    }
-    if (size < headerSize || pos + size > end) break; // Truncated: keep what we have.
-    out.add(_Box(type, pos, headerSize, size));
-    pos += size;
-  }
-  return out;
-}
-
-_Box? _first(List<_Box> boxes, String type) {
-  for (final b in boxes) {
-    if (b.type == type) return b;
-  }
-  return null;
-}
-
-/// Follows a box path below [parent], e.g. `['mdia', 'minf', 'stbl']`.
-_Box? _path(Uint8List bytes, _Box parent, List<String> path) {
-  _Box? box = parent;
-  for (final type in path) {
-    box = _first(_children(bytes, box!.payloadOffset, box.end), type);
-    if (box == null) return null;
-  }
-  return box;
-}
-
-Cursor _payload(Uint8List bytes, _Box box) =>
-    Cursor(Uint8List.sublistView(bytes, box.payloadOffset, box.end));
-
 // MARK: QuickTime chapter track
 
-Future<List<Chapter>> _chapterTrack(ByteSource src, Uint8List moov, List<_Box> boxes) async {
+Future<List<Chapter>> _chapterTrack(ByteSource src, Uint8List moov, List<Mp4Box> boxes) async {
   final traks = boxes.where((b) => b.type == 'trak').toList();
-  final byId = <int, _Box>{};
+  final byId = <int, Mp4Box>{};
   final chapterIds = <int>[];
   for (final trak in traks) {
-    final tkhd = _path(moov, trak, ['tkhd']);
+    final tkhd = pathOf(moov, trak, ['tkhd']);
     if (tkhd == null) continue;
-    final c = _payload(moov, tkhd);
+    final c = payloadCursor(moov, tkhd);
     final version = c.u8();
     c.skip(3); // flags
     c.skip(version == 1 ? 16 : 8); // creation + modification time
     byId[c.u32()] = trak;
 
-    final chap = _path(moov, trak, ['tref', 'chap']);
+    final chap = pathOf(moov, trak, ['tref', 'chap']);
     if (chap != null) {
-      final ids = _payload(moov, chap);
+      final ids = payloadCursor(moov, chap);
       while (ids.remaining >= 4) {
         chapterIds.add(ids.u32());
       }
@@ -160,28 +71,28 @@ Future<List<Chapter>> _chapterTrack(ByteSource src, Uint8List moov, List<_Box> b
   return const [];
 }
 
-Future<List<Chapter>> _readTextTrack(ByteSource src, Uint8List moov, _Box trak) async {
-  final mdhd = _path(moov, trak, ['mdia', 'mdhd']);
-  final stbl = _path(moov, trak, ['mdia', 'minf', 'stbl']);
+Future<List<Chapter>> _readTextTrack(ByteSource src, Uint8List moov, Mp4Box trak) async {
+  final mdhd = pathOf(moov, trak, ['mdia', 'mdhd']);
+  final stbl = pathOf(moov, trak, ['mdia', 'minf', 'stbl']);
   if (mdhd == null || stbl == null) return const [];
 
-  final m = _payload(moov, mdhd);
+  final m = payloadCursor(moov, mdhd);
   final version = m.u8();
   m.skip(3);
   m.skip(version == 1 ? 16 : 8);
   final timescale = m.u32();
   if (timescale == 0) return const [];
 
-  final tables = _children(moov, stbl.payloadOffset, stbl.end);
-  final stts = _first(tables, 'stts');
-  final stsz = _first(tables, 'stsz');
-  final stsc = _first(tables, 'stsc');
-  final stco = _first(tables, 'stco') ?? _first(tables, 'co64');
+  final tables = children(moov, stbl.payloadOffset, stbl.end);
+  final stts = firstOf(tables, 'stts');
+  final stsz = firstOf(tables, 'stsz');
+  final stsc = firstOf(tables, 'stsc');
+  final stco = firstOf(tables, 'stco') ?? firstOf(tables, 'co64');
   if (stts == null || stsz == null || stsc == null || stco == null) return const [];
 
   // Sample start times (in timescale units) from the time-to-sample table.
   final starts = <int>[];
-  final t = _payload(moov, stts)..skip(4);
+  final t = payloadCursor(moov, stts)..skip(4);
   var time = 0;
   for (var n = t.u32(); n > 0; n--) {
     final count = t.u32();
@@ -193,18 +104,18 @@ Future<List<Chapter>> _readTextTrack(ByteSource src, Uint8List moov, _Box trak) 
   }
 
   // Sample sizes.
-  final z = _payload(moov, stsz)..skip(4);
+  final z = payloadCursor(moov, stsz)..skip(4);
   final fixedSize = z.u32();
   final sampleCount = z.u32();
   final sizes = [for (var i = 0; i < sampleCount; i++) fixedSize != 0 ? fixedSize : z.u32()];
 
   // Chunk offsets.
-  final o = _payload(moov, stco)..skip(4);
+  final o = payloadCursor(moov, stco)..skip(4);
   final wide = stco.type == 'co64';
   final chunkOffsets = [for (var n = o.u32(); n > 0; n--) wide ? o.u64() : o.u32()];
 
   // Sample-to-chunk runs: (firstChunk, samplesPerChunk), 1-based chunks.
-  final s = _payload(moov, stsc)..skip(4);
+  final s = payloadCursor(moov, stsc)..skip(4);
   final runs = <({int first, int perChunk})>[];
   for (var n = s.u32(); n > 0; n--) {
     final first = s.u32();
@@ -266,23 +177,4 @@ List<Chapter> _parseChpl(Uint8List payload) {
   }
   chapters.sort((a, b) => a.start.compareTo(b.start));
   return chapters;
-}
-
-/// UTF-16 when the text starts with a byte-order mark, otherwise UTF-8.
-String decodeTextWithBom(Uint8List bytes) {
-  if (bytes.length >= 2) {
-    final bom = (bytes[0] << 8) | bytes[1];
-    if (bom == 0xFEFF || bom == 0xFFFE) {
-      return decodeUtf16(Uint8List.sublistView(bytes, 2), bigEndian: bom == 0xFEFF);
-    }
-  }
-  return utf8.decode(bytes, allowMalformed: true);
-}
-
-String decodeUtf16(Uint8List bytes, {required bool bigEndian}) {
-  final units = <int>[];
-  for (var i = 0; i + 1 < bytes.length; i += 2) {
-    units.add(bigEndian ? (bytes[i] << 8) | bytes[i + 1] : (bytes[i + 1] << 8) | bytes[i]);
-  }
-  return String.fromCharCodes(units);
 }
