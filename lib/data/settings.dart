@@ -1,0 +1,49 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../domain/sorting.dart';
+
+/// Light/dark appearance. Storage names match the Swift app's `AppAppearance`.
+enum AppAppearance { system, light, dark }
+
+/// Per-device preferences. Not synced: speed and skip length are often
+/// device-specific (car vs. desk), and the device ID must never be shared.
+class Settings {
+  Settings(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static Future<Settings> load() async => Settings(await SharedPreferences.getInstance());
+
+  /// Stable random ID for this install; the sync clock's node ID.
+  String get deviceId {
+    var id = _prefs.getString(_deviceIdKey);
+    if (id == null) {
+      // Short is fine: it only breaks ties between identical timestamps.
+      id = const Uuid().v4().replaceAll('-', '').substring(0, 12);
+      _prefs.setString(_deviceIdKey, id);
+    }
+    return id;
+  }
+
+  BookSortOption get sortOption => BookSortOption.fromStorageName(_prefs.getString(_sortKey));
+  set sortOption(BookSortOption v) => _prefs.setString(_sortKey, v.storageName);
+
+  AppAppearance get appearance =>
+      AppAppearance.values.asNameMap()[_prefs.getString(_appearanceKey)] ?? AppAppearance.dark;
+  set appearance(AppAppearance v) => _prefs.setString(_appearanceKey, v.name);
+
+  /// Seconds skipped by the forward/back buttons (Swift default: 30).
+  int get skipSeconds => _prefs.getInt(_skipKey) ?? 30;
+  set skipSeconds(int v) => _prefs.setInt(_skipKey, v);
+
+  double get playbackSpeed => _prefs.getDouble(_speedKey) ?? 1.0;
+  set playbackSpeed(double v) => _prefs.setDouble(_speedKey, v);
+
+  // Key names match the Swift app's UserDefaults keys where one existed.
+  static const _deviceIdKey = 'device_id';
+  static const _sortKey = 'casset_sort_preference';
+  static const _appearanceKey = 'appAppearance';
+  static const _skipKey = 'skipDuration';
+  static const _speedKey = 'playbackSpeed';
+}

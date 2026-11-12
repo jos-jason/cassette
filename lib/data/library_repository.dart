@@ -1,0 +1,280 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../domain/models.dart';
+import '../sync/engine/clock.dart';
+import 'database.dart';
+
+/// Reads and writes the library. The only code that touches the database
+/// tables directly; the UI and player work with domain models.
+///
+/// Every write is stamped with the device's [SyncClock] and recorded in the
+/// change log, so the sync engine (Phase 6) has everything it needs.
+/// Deletes are tombstones; reads skip deleted rows.
+class LibraryRepository {
+  LibraryRepository(this._db, this._clock);
+
+  final CassetteDatabase _db;
+  final SyncClock _clock;
+  static const _uuid = Uuid();
+
+  static String newId() => _uuid.v4();
+
+  // MARK: Books
+
+  Stream<List<Book>> watchBooks() {
+    final query = _db.select(_db.books)..where((b) => b.deleted.equals(false));
+    return query.watch().map((rows) => rows.map(_bookFromRow).toList());
+  }
+
+  Future<Book?> getBook(String id) async {
+    final row = await (_db.select(_db.books)
+          ..where((b) => b.id.equals(id) & b.deleted.equals(false)))
+        .getSingleOrNull();
+    return row == null ? null : _bookFromRow(row);
+  }
+
+  Future<Book?> findByFingerprint(String fingerprint) async {
+    final row = await (_db.select(_db.books)
+          ..where((b) => b.fingerprint.equals(fingerprint) & b.deleted.equals(false))
+          ..limit(1))
+        .getSingleOrNull();
+    return row == null ? null : _bookFromRow(row);
+  }
+
+  /// Inserts or replaces [book].
+  Future<void> saveBook(Book book) async {
+    final stamp = _clock.tick().toString();
+    final row = BooksCompanion.insert(
+      id: book.id,
+      title: book.title,
+      subtitle: Value(book.subtitle),
+      author: Value(book.author),
+      series: Value(book.series),
+      bookNumber: Value(book.bookNumber),
+      genre: Value(book.genre),
+      durationMs: Value(book.duration.inMilliseconds),
+      dateAdded: book.dateAdded,
+      lastInteracted: book.lastInteracted,
+      customColorHex: Value(book.customColorHex),
+      customTextColorHex: Value(book.customTextColorHex),
+      boxArtPrompt: Value(book.boxArtPrompt),
+      fingerprint: Value(book.fingerprint),
+      audioStatus: Value(book.audioStatus.name),
+      updatedAt: stamp,
+      updatedBy: _clock.deviceId,
+      deleted: const Value(false),
+    );
+    await _db.transaction(() async {
+      await _db.into(_db.books).insertOnConflictUpdate(row);
+      await _log('book', book.id, stamp, {
+        'title': book.title,
+        'subtitle': book.subtitle,
+        'author': book.author,
+        'series': book.series,
+        'bookNumber': book.bookNumber,
+        'genre': book.genre,
+        'durationMs': book.duration.inMilliseconds,
+        'dateAdded': book.dateAdded.toIso8601String(),
+        'lastInteracted': book.lastInteracted.toIso8601String(),
+        'customColorHex': book.customColorHex,
+        'customTextColorHex': book.customTextColorHex,
+        'boxArtPrompt': book.boxArtPrompt,
+        'fingerprint': book.fingerprint,
+      });
+    });
+  }
+
+  /// Tombstones the book and its bookmarks, progress and memberships.
+  Future<void> deleteBook(String id) async {
+    final stamp = _clock.tick().toString();
+    final tomb = (updatedAt: stamp, updatedBy: _clock.deviceId);
+    await _db.transaction(() async {
+      await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(BooksCompanion(
+          deleted: const Value(true),
+          updatedAt: Value(tomb.updatedAt),
+          updatedBy: Value(tomb.updatedBy)));
+      await (_db.update(_db.bookmarks)..where((b) => b.bookId.equals(id))).write(
+          BookmarksCompanion(
+              deleted: const Value(true),
+              updatedAt: Value(tomb.updatedAt),
+              updatedBy: Value(tomb.updatedBy)));
+      await (_db.update(_db.groupBooks)..where((g) => g.bookId.equals(id))).write(
+          GroupBooksCompanion(
+              deleted: const Value(true),
+              updatedAt: Value(tomb.updatedAt),
+              updatedBy: Value(tomb.updatedBy)));
+      await _log('book', id, stamp, {'deleted': true});
+    });
+  }
+
+  // MARK: Progress
+
+  Stream<Progress?> watchProgress(String bookId) {
+    final query = _db.select(_db.progressEntries)
+      ..where((p) => p.bookId.equals(bookId) & p.deleted.equals(false));
+    return query.watchSingleOrNull().map((r) => r == null ? null : _progressFromRow(r));
+  }
+
+  Future<void> saveProgress(Progress progress) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await _db.into(_db.progressEntries).insertOnConflictUpdate(ProgressEntriesCompanion.insert(
+            bookId: progress.bookId,
+            positionMs: progress.position.inMilliseconds,
+            listenedAt: progress.listenedAt,
+            updatedAt: stamp,
+            updatedBy: _clock.deviceId,
+            deleted: const Value(false),
+          ));
+      await _log('progress', progress.bookId, stamp, {
+        'positionMs': progress.position.inMilliseconds,
+        'listenedAt': progress.listenedAt.toIso8601String(),
+      });
+    });
+  }
+
+  // MARK: Bookmarks
+
+  Stream<List<Bookmark>> watchBookmarks(String bookId) {
+    final query = _db.select(_db.bookmarks)
+      ..where((b) => b.bookId.equals(bookId) & b.deleted.equals(false))
+      ..orderBy([(b) => OrderingTerm.asc(b.timeMs)]);
+    return query.watch().map((rows) => rows.map(_bookmarkFromRow).toList());
+  }
+
+  Future<void> saveBookmark(Bookmark bookmark) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await _db.into(_db.bookmarks).insertOnConflictUpdate(BookmarksCompanion.insert(
+            id: bookmark.id,
+            bookId: bookmark.bookId,
+            timeMs: bookmark.time.inMilliseconds,
+            label: bookmark.label,
+            color: Value(bookmark.color.storageName),
+            note: Value(bookmark.note),
+            updatedAt: stamp,
+            updatedBy: _clock.deviceId,
+            deleted: const Value(false),
+          ));
+      await _log('bookmark', bookmark.id, stamp, {
+        'bookId': bookmark.bookId,
+        'timeMs': bookmark.time.inMilliseconds,
+        'label': bookmark.label,
+        'color': bookmark.color.storageName,
+        'note': bookmark.note,
+      });
+    });
+  }
+
+  Future<void> deleteBookmark(String id) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await (_db.update(_db.bookmarks)..where((b) => b.id.equals(id))).write(BookmarksCompanion(
+          deleted: const Value(true),
+          updatedAt: Value(stamp),
+          updatedBy: Value(_clock.deviceId)));
+      await _log('bookmark', id, stamp, {'deleted': true});
+    });
+  }
+
+  // MARK: Manual collections
+
+  Stream<List<BookGroup>> watchGroups() {
+    // A join, so the stream updates when either groups or memberships change.
+    final query = _db.select(_db.groups).join([
+      leftOuterJoin(
+        _db.groupBooks,
+        _db.groupBooks.groupId.equalsExp(_db.groups.id) & _db.groupBooks.deleted.equals(false),
+      ),
+    ])
+      ..where(_db.groups.deleted.equals(false))
+      ..orderBy([OrderingTerm.asc(_db.groups.name), OrderingTerm.asc(_db.groupBooks.sortKey)]);
+    return query.watch().map((rows) {
+      final names = <String, String>{};
+      final members = <String, List<String>>{};
+      for (final row in rows) {
+        final g = row.readTable(_db.groups);
+        names[g.id] = g.name;
+        final m = row.readTableOrNull(_db.groupBooks);
+        members.putIfAbsent(g.id, () => []);
+        if (m != null) members[g.id]!.add(m.bookId);
+      }
+      return [
+        for (final id in names.keys) BookGroup(id: id, name: names[id]!, bookIds: members[id]!),
+      ];
+    });
+  }
+
+  Future<void> saveGroup(String id, String name) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await _db.into(_db.groups).insertOnConflictUpdate(GroupsCompanion.insert(
+          id: id, name: name, updatedAt: stamp, updatedBy: _clock.deviceId,
+          deleted: const Value(false)));
+      await _log('group', id, stamp, {'name': name});
+    });
+  }
+
+  Future<void> addToGroup(String groupId, String bookId, {double sortKey = 0}) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await _db.into(_db.groupBooks).insertOnConflictUpdate(GroupBooksCompanion.insert(
+          groupId: groupId, bookId: bookId, sortKey: Value(sortKey), updatedAt: stamp,
+          updatedBy: _clock.deviceId, deleted: const Value(false)));
+      await _log('groupBook', '$groupId/$bookId', stamp, {'sortKey': sortKey});
+    });
+  }
+
+  Future<void> removeFromGroup(String groupId, String bookId) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await (_db.update(_db.groupBooks)
+            ..where((m) => m.groupId.equals(groupId) & m.bookId.equals(bookId)))
+          .write(GroupBooksCompanion(
+              deleted: const Value(true),
+              updatedAt: Value(stamp),
+              updatedBy: Value(_clock.deviceId)));
+      await _log('groupBook', '$groupId/$bookId', stamp, {'deleted': true});
+    });
+  }
+
+  // MARK: Helpers
+
+  Future<void> _log(String entity, String id, String hlc, Map<String, Object?> payload) {
+    return _db.into(_db.changeLog).insert(ChangeLogCompanion.insert(
+        entity: entity, entityId: id, payload: jsonEncode(payload), hlc: hlc));
+  }
+
+  static Book _bookFromRow(BookRow r) => Book(
+        id: r.id,
+        title: r.title,
+        subtitle: r.subtitle,
+        author: r.author,
+        series: r.series,
+        bookNumber: r.bookNumber,
+        genre: r.genre,
+        duration: Duration(milliseconds: r.durationMs),
+        dateAdded: r.dateAdded,
+        lastInteracted: r.lastInteracted,
+        customColorHex: r.customColorHex,
+        customTextColorHex: r.customTextColorHex,
+        boxArtPrompt: r.boxArtPrompt,
+        fingerprint: r.fingerprint,
+        audioStatus: AudioStatus.values.asNameMap()[r.audioStatus] ?? AudioStatus.local,
+      );
+
+  static Progress _progressFromRow(ProgressRow r) => Progress(
+      bookId: r.bookId, position: Duration(milliseconds: r.positionMs), listenedAt: r.listenedAt);
+
+  static Bookmark _bookmarkFromRow(BookmarkRow r) => Bookmark(
+        id: r.id,
+        bookId: r.bookId,
+        time: Duration(milliseconds: r.timeMs),
+        label: r.label,
+        color: BookmarkColor.fromStorageName(r.color),
+        note: r.note,
+      );
+}
