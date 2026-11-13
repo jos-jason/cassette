@@ -10,4 +10,11 @@ if [[ "$root" != *"'"* ]]; then
 fi
 mirror="${TMPDIR:-/tmp}/cassette-flutter-test"
 rsync -a --delete --exclude build --exclude .dart_tool "$root/" "$mirror/"
-cd "$mirror" && exec flutter test "$@"
+cd "$mirror"
+status=0
+flutter test "$@" || status=$?
+# With --update-goldens the new images land in the mirror; bring them back.
+if [[ " $* " == *" --update-goldens "* ]]; then
+  rsync -a --include '*/' --include 'goldens/*.png' --exclude '*' "$mirror/test/" "$root/test/"
+fi
+exit $status
