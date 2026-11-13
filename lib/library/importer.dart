@@ -7,6 +7,7 @@ import '../data/file_store.dart';
 import '../data/library_repository.dart';
 import '../domain/models.dart';
 import '../media/fingerprint.dart';
+import '../platform/native_files.dart';
 import 'import_plan.dart';
 
 class ImportProgress {
@@ -25,15 +26,19 @@ class ImportReport {
   final failed = <(String title, Object error)>[];
 }
 
-/// Copies proposed books into the library and saves them (D1: copy in).
+/// Adds proposed books to the library (D1): copies their audio into the
+/// app's library folder, or with [link] (desktop) leaves it where it is
+/// and remembers the path (plus a bookmark on macOS). Pictures are always
+/// copied; they're small.
 class Importer {
-  Importer(this.repo, this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  Importer(this.repo, this.store, {DateTime Function()? now, this.native = const NativeFiles()}) : _now = now ?? DateTime.now;
 
   final LibraryRepository repo;
   final FileStore store;
+  final NativeFiles native;
   final DateTime Function() _now;
 
-  Future<ImportReport> run(List<ProposedBook> books, {void Function(ImportProgress)? onProgress}) async {
+  Future<ImportReport> run(List<ProposedBook> books, {bool link = false, void Function(ImportProgress)? onProgress}) async {
     final report = ImportReport();
     final total = books.fold<int>(0, (sum, b) => sum + b.sizeBytes);
     var done = 0;
@@ -48,7 +53,7 @@ class Importer {
           done += book.sizeBytes;
           continue;
         }
-        final saved = await _importOne(book, fingerprint, (bytes) {
+        final saved = await _importOne(book, fingerprint, link, (bytes) {
           done += bytes;
           progress();
         });
@@ -60,13 +65,21 @@ class Importer {
     return report;
   }
 
-  Future<Book> _importOne(ProposedBook proposed, String fingerprint, void Function(int) onBytes) async {
+  Future<Book> _importOne(ProposedBook proposed, String fingerprint, bool link, void Function(int) onBytes) async {
     final bookId = LibraryRepository.newId();
     try {
       final titles = proposed.fileTitles;
       final files = <BookFile>[];
       for (final (i, f) in proposed.files.indexed) {
-        final relative = await store.copyIn(bookId, i, File(f.path), onBytes: onBytes);
+        final String location;
+        String? bookmark;
+        if (link) {
+          location = File(f.path).absolute.path;
+          bookmark = await native.createBookmark(location);
+          onBytes(f.sizeBytes);
+        } else {
+          location = await store.copyIn(bookId, i, File(f.path), onBytes: onBytes);
+        }
         files.add(BookFile(
           id: LibraryRepository.newId(),
           bookId: bookId,
@@ -75,7 +88,9 @@ class Importer {
           title: titles[i],
           sizeBytes: f.sizeBytes,
           duration: f.duration,
-          localPath: relative,
+          localPath: location,
+          storageMode: link ? StorageMode.linked : StorageMode.managed,
+          bookmark: bookmark,
         ));
       }
 

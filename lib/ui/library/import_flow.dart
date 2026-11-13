@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../library/import_plan.dart';
 import '../../library/import_scanner.dart';
 import '../../library/importer.dart';
+import '../../platform/native_files.dart';
 import '../../providers.dart';
 import 'format.dart';
 
@@ -16,6 +18,10 @@ import 'format.dart';
 Future<void> startImport(BuildContext context, WidgetRef ref, {required bool folder}) async {
   final List<String> paths;
   if (folder) {
+    if (!await const NativeFiles().requestMediaAccess()) {
+      if (context.mounted) _say(context, 'Cassette needs permission to read audio files to add a folder. You can still add files one by one.');
+      return;
+    }
     final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose a folder of audiobooks');
     if (dir == null) return;
     paths = [dir];
@@ -50,13 +56,18 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
     return;
   }
 
-  // 2. Ask, if there's anything to ask.
-  if (plan.needsReview) {
-    final go = await Navigator.of(context).push<bool>(MaterialPageRoute(
+  // 2. Ask, if there's anything to ask. On desktop there always is:
+  // copy the files in, or leave them where they are (D1).
+  final settings = ref.read(settingsProvider);
+  var link = false;
+  if (plan.needsReview || canLinkInPlace) {
+    final choice = await Navigator.of(context).push<bool>(MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => ImportReviewScreen(plan: plan),
+      builder: (_) => ImportReviewScreen(plan: plan, linkInitially: settings.linkInPlace),
     ));
-    if (go != true || !context.mounted) return;
+    if (choice == null || !context.mounted) return;
+    link = choice;
+    if (canLinkInPlace) settings.linkInPlace = link;
   }
   final books = plan.books;
   if (books.isEmpty) return;
@@ -65,12 +76,12 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
   final importProgress = ValueNotifier<ImportProgress?>(null);
   final report = await _withProgressDialog(
     context,
-    () => ref.read(importerProvider).run(books, onProgress: (p) => importProgress.value = p),
+    () => ref.read(importerProvider).run(books, link: link, onProgress: (p) => importProgress.value = p),
     ValueListenableBuilder(
       valueListenable: importProgress,
       builder: (_, p, _) => _ProgressBody(
         title: p == null || p.bookCount == 1 ? 'Adding book…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
-        detail: p == null ? '' : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
+        detail: p == null ? '' : link ? p.title : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
         fraction: p?.fraction,
       ),
     ),
@@ -126,17 +137,29 @@ class _ProgressBody extends StatelessWidget {
       );
 }
 
+/// Linking needs a desktop: phones' file pickers hand over copies, or
+/// access that ends when the app closes.
+bool get canLinkInPlace => Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+
 /// Shows what will be added, asks "one book or separate books?" for each
-/// folder that looks like one book, and lists files that can't be added.
+/// folder that looks like one book, lists files that can't be added, and
+/// on desktop offers to leave the files where they are. Pops with whether
+/// to link (false: copy), or null when cancelled.
 class ImportReviewScreen extends StatefulWidget {
-  const ImportReviewScreen({super.key, required this.plan});
+  const ImportReviewScreen({super.key, required this.plan, this.linkInitially = false, this.offerLink});
   final ImportPlan plan;
+  final bool linkInitially;
+
+  /// Whether to show the copy/link choice; defaults to [canLinkInPlace].
+  final bool? offerLink;
 
   @override
   State<ImportReviewScreen> createState() => _ImportReviewScreenState();
 }
 
 class _ImportReviewScreenState extends State<ImportReviewScreen> {
+  late var link = widget.linkInitially;
+
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
@@ -145,12 +168,12 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Add audiobooks'),
-        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context, false)),
+        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context)),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: FilledButton(
-              onPressed: books.isEmpty ? null : () => Navigator.pop(context, true),
+              onPressed: books.isEmpty ? null : () => Navigator.pop(context, (widget.offerLink ?? canLinkInPlace) && link),
               child: Text(books.length == 1 ? 'Add 1 book' : 'Add ${books.length} books'),
             ),
           ),
@@ -159,6 +182,17 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          if (widget.offerLink ?? canLinkInPlace)
+            SwitchListTile(
+              value: link,
+              onChanged: (v) => setState(() => link = v),
+              secondary: Icon(link ? Icons.link : Icons.content_copy_outlined),
+              title: const Text('Leave files where they are'),
+              subtitle: Text(link
+                  ? 'Cassette plays them from their folder and doesn\'t store a second copy. '
+                      'Moving or deleting them there will affect Cassette.'
+                  : 'Cassette copies the audio into its own library, so the originals can be moved or deleted.'),
+            ),
           for (final c in plan.clusters) _ClusterCard(cluster: c, onChanged: () => setState(() {})),
           if (plan.singles.isNotEmpty) ...[
             _Header(plan.clusters.isEmpty ? 'Books' : 'Other books'),

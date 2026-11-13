@@ -1174,6 +1174,17 @@ class $BookFilesTable extends BookFiles
     requiredDuringInsert: false,
     defaultValue: const Constant('managed'),
   );
+  static const VerificationMeta _bookmarkMeta = const VerificationMeta(
+    'bookmark',
+  );
+  @override
+  late final GeneratedColumn<String> bookmark = GeneratedColumn<String>(
+    'bookmark',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -1189,6 +1200,7 @@ class $BookFilesTable extends BookFiles
     title,
     localPath,
     storageMode,
+    bookmark,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1294,6 +1306,12 @@ class $BookFilesTable extends BookFiles
         ),
       );
     }
+    if (data.containsKey('bookmark')) {
+      context.handle(
+        _bookmarkMeta,
+        bookmark.isAcceptableOrUnknown(data['bookmark']!, _bookmarkMeta),
+      );
+    }
     return context;
   }
 
@@ -1355,6 +1373,10 @@ class $BookFilesTable extends BookFiles
         DriftSqlType.string,
         data['${effectivePrefix}storage_mode'],
       )!,
+      bookmark: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bookmark'],
+      ),
     );
   }
 
@@ -1395,6 +1417,10 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
 
   /// [StorageMode] name. Not synced.
   final String storageMode;
+
+  /// macOS security-scoped bookmark for a linked file, so the sandboxed
+  /// app can read it after a restart (base64). Not synced.
+  final String? bookmark;
   const BookFileRow({
     required this.updatedAt,
     required this.updatedBy,
@@ -1409,6 +1435,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     required this.title,
     this.localPath,
     required this.storageMode,
+    this.bookmark,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1430,6 +1457,9 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       map['local_path'] = Variable<String>(localPath);
     }
     map['storage_mode'] = Variable<String>(storageMode);
+    if (!nullToAbsent || bookmark != null) {
+      map['bookmark'] = Variable<String>(bookmark);
+    }
     return map;
   }
 
@@ -1452,6 +1482,9 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           ? const Value.absent()
           : Value(localPath),
       storageMode: Value(storageMode),
+      bookmark: bookmark == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bookmark),
     );
   }
 
@@ -1474,6 +1507,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       title: serializer.fromJson<String>(json['title']),
       localPath: serializer.fromJson<String?>(json['localPath']),
       storageMode: serializer.fromJson<String>(json['storageMode']),
+      bookmark: serializer.fromJson<String?>(json['bookmark']),
     );
   }
   @override
@@ -1493,6 +1527,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       'title': serializer.toJson<String>(title),
       'localPath': serializer.toJson<String?>(localPath),
       'storageMode': serializer.toJson<String>(storageMode),
+      'bookmark': serializer.toJson<String?>(bookmark),
     };
   }
 
@@ -1510,6 +1545,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     String? title,
     Value<String?> localPath = const Value.absent(),
     String? storageMode,
+    Value<String?> bookmark = const Value.absent(),
   }) => BookFileRow(
     updatedAt: updatedAt ?? this.updatedAt,
     updatedBy: updatedBy ?? this.updatedBy,
@@ -1524,6 +1560,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     title: title ?? this.title,
     localPath: localPath.present ? localPath.value : this.localPath,
     storageMode: storageMode ?? this.storageMode,
+    bookmark: bookmark.present ? bookmark.value : this.bookmark,
   );
   BookFileRow copyWithCompanion(BookFilesCompanion data) {
     return BookFileRow(
@@ -1544,6 +1581,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       storageMode: data.storageMode.present
           ? data.storageMode.value
           : this.storageMode,
+      bookmark: data.bookmark.present ? data.bookmark.value : this.bookmark,
     );
   }
 
@@ -1562,7 +1600,8 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           ..write('fileName: $fileName, ')
           ..write('title: $title, ')
           ..write('localPath: $localPath, ')
-          ..write('storageMode: $storageMode')
+          ..write('storageMode: $storageMode, ')
+          ..write('bookmark: $bookmark')
           ..write(')'))
         .toString();
   }
@@ -1582,6 +1621,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     title,
     localPath,
     storageMode,
+    bookmark,
   );
   @override
   bool operator ==(Object other) =>
@@ -1599,7 +1639,8 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           other.fileName == this.fileName &&
           other.title == this.title &&
           other.localPath == this.localPath &&
-          other.storageMode == this.storageMode);
+          other.storageMode == this.storageMode &&
+          other.bookmark == this.bookmark);
 }
 
 class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
@@ -1616,6 +1657,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
   final Value<String> title;
   final Value<String?> localPath;
   final Value<String> storageMode;
+  final Value<String?> bookmark;
   final Value<int> rowid;
   const BookFilesCompanion({
     this.updatedAt = const Value.absent(),
@@ -1631,6 +1673,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     this.title = const Value.absent(),
     this.localPath = const Value.absent(),
     this.storageMode = const Value.absent(),
+    this.bookmark = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BookFilesCompanion.insert({
@@ -1647,6 +1690,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     this.title = const Value.absent(),
     this.localPath = const Value.absent(),
     this.storageMode = const Value.absent(),
+    this.bookmark = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : updatedAt = Value(updatedAt),
        updatedBy = Value(updatedBy),
@@ -1669,6 +1713,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     Expression<String>? title,
     Expression<String>? localPath,
     Expression<String>? storageMode,
+    Expression<String>? bookmark,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1685,6 +1730,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
       if (title != null) 'title': title,
       if (localPath != null) 'local_path': localPath,
       if (storageMode != null) 'storage_mode': storageMode,
+      if (bookmark != null) 'bookmark': bookmark,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1703,6 +1749,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     Value<String>? title,
     Value<String?>? localPath,
     Value<String>? storageMode,
+    Value<String?>? bookmark,
     Value<int>? rowid,
   }) {
     return BookFilesCompanion(
@@ -1719,6 +1766,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
       title: title ?? this.title,
       localPath: localPath ?? this.localPath,
       storageMode: storageMode ?? this.storageMode,
+      bookmark: bookmark ?? this.bookmark,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1765,6 +1813,9 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     if (storageMode.present) {
       map['storage_mode'] = Variable<String>(storageMode.value);
     }
+    if (bookmark.present) {
+      map['bookmark'] = Variable<String>(bookmark.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1787,6 +1838,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
           ..write('title: $title, ')
           ..write('localPath: $localPath, ')
           ..write('storageMode: $storageMode, ')
+          ..write('bookmark: $bookmark, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5379,6 +5431,7 @@ typedef $$BookFilesTableCreateCompanionBuilder = BookFilesCompanion Function({
   Value<String> title,
   Value<String?> localPath,
   Value<String> storageMode,
+  Value<String?> bookmark,
   Value<int> rowid,
 });
 typedef $$BookFilesTableUpdateCompanionBuilder = BookFilesCompanion Function({
@@ -5395,6 +5448,7 @@ typedef $$BookFilesTableUpdateCompanionBuilder = BookFilesCompanion Function({
   Value<String> title,
   Value<String?> localPath,
   Value<String> storageMode,
+  Value<String?> bookmark,
   Value<int> rowid,
 });
 
@@ -5486,6 +5540,11 @@ class $$BookFilesTableFilterComposer
 
   ColumnFilters<String> get storageMode => $composableBuilder(
     column: $table.storageMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bookmark => $composableBuilder(
+    column: $table.bookmark,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5582,6 +5641,11 @@ class $$BookFilesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get bookmark => $composableBuilder(
+    column: $table.bookmark,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BooksTableOrderingComposer get bookId {
     final $$BooksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -5655,6 +5719,9 @@ class $$BookFilesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get bookmark =>
+      $composableBuilder(column: $table.bookmark, builder: (column) => column);
+
   $$BooksTableAnnotationComposer get bookId {
     final $$BooksTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -5720,6 +5787,7 @@ class $$BookFilesTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String?> localPath = const Value.absent(),
                 Value<String> storageMode = const Value.absent(),
+                Value<String?> bookmark = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BookFilesCompanion(
                 updatedAt: updatedAt,
@@ -5735,6 +5803,7 @@ class $$BookFilesTableTableManager
                 title: title,
                 localPath: localPath,
                 storageMode: storageMode,
+                bookmark: bookmark,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5752,6 +5821,7 @@ class $$BookFilesTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String?> localPath = const Value.absent(),
                 Value<String> storageMode = const Value.absent(),
+                Value<String?> bookmark = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BookFilesCompanion.insert(
                 updatedAt: updatedAt,
@@ -5767,6 +5837,7 @@ class $$BookFilesTableTableManager
                 title: title,
                 localPath: localPath,
                 storageMode: storageMode,
+                bookmark: bookmark,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

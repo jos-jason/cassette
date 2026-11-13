@@ -82,6 +82,27 @@ class FileStore {
     if (await dir.exists()) await dir.delete(recursive: true);
   }
 
+  /// Deletes art files nothing uses any more: pictures of removed books,
+  /// replaced or removed covers. Pictures are stored once by hash and
+  /// may be shared, so this is a sweep over the folder rather than a
+  /// delete when a book goes. Leftover `.part` files older than an hour
+  /// (a crash mid-write) go too. Returns how many files were deleted.
+  Future<int> deleteUnusedArt(Set<String> used, {DateTime? now}) async {
+    if (!await artDir.exists()) return 0;
+    final cutoff = (now ?? DateTime.now()).subtract(const Duration(hours: 1));
+    var deleted = 0;
+    await for (final e in artDir.list(followLinks: false)) {
+      if (e is! File) continue;
+      final name = p.basename(e.path);
+      final stale = name.endsWith('.part') ? (await e.lastModified()).isBefore(cutoff) : !used.contains(name);
+      if (stale) {
+        await e.delete();
+        deleted++;
+      }
+    }
+    return deleted;
+  }
+
   /// File names that are safe on every platform (Windows is the strictest).
   static String _safeName(String name) => name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
 }

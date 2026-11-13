@@ -40,6 +40,10 @@ class Settings {
   double get playbackSpeed => _prefs.getDouble(_speedKey) ?? 1.0;
   set playbackSpeed(double v) => _prefs.setDouble(_speedKey, v);
 
+  /// Desktop: leave imported audio where it is instead of copying it (D1).
+  bool get linkInPlace => _prefs.getBool(_linkKey) ?? false;
+  set linkInPlace(bool v) => _prefs.setBool(_linkKey, v);
+
   /// The book loaded in the player, reopened (paused) at launch.
   String? get lastBookId => _prefs.getString(_lastBookKey);
   set lastBookId(String? v) => v == null ? _prefs.remove(_lastBookKey) : _prefs.setString(_lastBookKey, v);
@@ -51,4 +55,5 @@ class Settings {
   static const _skipKey = 'skipDuration';
   static const _speedKey = 'playbackSpeed';
   static const _lastBookKey = 'last_book_id';
+  static const _linkKey = 'link_in_place';
 }

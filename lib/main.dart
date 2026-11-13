@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'data/file_store.dart';
 import 'data/settings.dart';
+import 'platform/native_files.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
@@ -18,6 +19,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.load();
   final store = FileStore(await getApplicationSupportDirectory());
+  await store.libraryDir.create(recursive: true);
+  // Copied audiobooks can be gigabytes: keep them out of iCloud backups.
+  unawaited(const NativeFiles().excludeFromBackup(store.libraryDir).catchError((Object e) {
+    debugPrint('Could not exclude the library from backup: $e');
+  }));
   final audio = await CassetteAudioHandler.init(
     skipInterval: Duration(seconds: settings.skipSeconds),
   );
@@ -26,6 +32,12 @@ Future<void> main() async {
     fileStoreProvider.overrideWithValue(store),
     audioHandlerProvider.overrideWithValue(audio),
   ]);
+  // Tidy up pictures no book uses (removed books, replaced covers).
+  unawaited(() async {
+    final used = await container.read(libraryRepositoryProvider).usedArtPaths();
+    final n = await store.deleteUnusedArt(used);
+    if (n > 0) debugPrint('Deleted $n unused pictures');
+  }().catchError((Object e) => debugPrint('Art clean-up failed: $e')));
   // The last book comes back paused, so the mini player is there at launch.
   unawaited(container.read(playbackControllerProvider).restoreLast().catchError((Object e) {
     debugPrint('Could not reopen the last book: $e');

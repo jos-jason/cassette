@@ -6,6 +6,7 @@ import '../data/file_store.dart';
 import '../data/library_repository.dart';
 import '../data/settings.dart';
 import '../domain/models.dart';
+import '../platform/native_files.dart';
 import 'audio_handler.dart';
 
 /// The book's audio isn't on this device (deleted, or moved for a linked
@@ -32,6 +33,7 @@ class PlaybackController {
     required this.settings,
     DateTime Function()? now,
     this.saveInterval = const Duration(seconds: 5),
+    this.native = const NativeFiles(),
   }) : _now = now ?? DateTime.now {
     _subscriptions.add(handler.playingStream.listen(_onPlayingChanged));
     // Every play/pause/seek/speed change re-broadcasts the playback state;
@@ -45,6 +47,7 @@ class PlaybackController {
   final FileStore store;
   final Settings settings;
   final Duration saveInterval;
+  final NativeFiles native;
   final DateTime Function() _now;
 
   final _current = StreamController<Book?>.broadcast();
@@ -68,7 +71,7 @@ class PlaybackController {
     }
     await saveNow();
 
-    final files = await repo.getBookFiles(book.id);
+    final files = [for (final f in await repo.getBookFiles(book.id)) await _locate(f)];
     final paths = [for (final f in files) store.audioFile(f)];
     if (files.isEmpty || paths.any((f) => f == null || !f.existsSync())) throw BookUnavailableException(book.title);
 
@@ -104,6 +107,24 @@ class PlaybackController {
     await repo.saveBook(touched);
 
     if (play) await handler.play();
+  }
+
+  /// For a linked file on macOS: gets sandbox access back from its
+  /// bookmark, and follows the file if it was moved or renamed (saving
+  /// the new path, and a fresh bookmark when the old one went stale).
+  Future<BookFile> _locate(BookFile f) async {
+    final bookmark = f.bookmark;
+    if (f.storageMode != StorageMode.linked || bookmark == null || !native.usesBookmarks) return f;
+    try {
+      final r = await native.resolveBookmark(bookmark);
+      if (r.path != f.localPath || r.refreshed != null) {
+        await repo.updateFileLocation(f.id, r.path, bookmark: r.refreshed);
+        return f.withLocation(r.path, bookmark: r.refreshed);
+      }
+    } catch (_) {
+      // The file is gone; the existence check below reports it.
+    }
+    return f;
   }
 
   /// Reopens the last book, paused, so the mini player is there at launch.

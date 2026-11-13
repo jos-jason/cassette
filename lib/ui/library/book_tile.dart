@@ -89,7 +89,7 @@ Future<bool?> confirmRemoveBook(BuildContext context, Book book) => showDialog<b
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove "${book.title}"?'),
-        content: const Text('Its bookmarks and progress go too, and the copy in Cassette\'s library is deleted. '
+        content: const Text('Its bookmarks and progress go too, and any copy in Cassette\'s own library is deleted. '
             'Your original files aren\'t touched.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),

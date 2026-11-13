@@ -147,6 +147,7 @@ class LibraryRepository {
               title: Value(f.title),
               localPath: Value(f.localPath),
               storageMode: Value(f.storageMode.name),
+              bookmark: Value(f.bookmark),
               updatedAt: stamp,
               updatedBy: _clock.deviceId,
               deleted: const Value(false),
@@ -163,6 +164,14 @@ class LibraryRepository {
       }
     });
   }
+
+  /// Updates where a linked file is (it was moved) or its bookmark,
+  /// locally only: these never sync.
+  Future<void> updateFileLocation(String fileId, String path, {String? bookmark}) =>
+      (_db.update(_db.bookFiles)..where((f) => f.id.equals(fileId))).write(BookFilesCompanion(
+        localPath: Value(path),
+        bookmark: bookmark == null ? const Value.absent() : Value(bookmark),
+      ));
 
   Future<List<BookFile>> getBookFiles(String bookId) async {
     final rows = await (_db.select(_db.bookFiles)
@@ -198,6 +207,13 @@ class LibraryRepository {
           ArtCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
       await _log('art', '$bookId/${kind.name}', stamp, {'deleted': true});
     });
+  }
+
+  /// The art files any picture still points at (removed pictures and
+  /// removed books don't count).
+  Future<Set<String>> usedArtPaths() async {
+    final rows = await (_db.select(_db.art)..where((a) => a.deleted.equals(false) & a.localPath.isNotNull())).get();
+    return {for (final r in rows) r.localPath!};
   }
 
   /// Every book's pictures, by book id.
@@ -426,6 +442,7 @@ class LibraryRepository {
         sha256: r.sha256,
         localPath: r.localPath,
         storageMode: StorageMode.values.asNameMap()[r.storageMode] ?? StorageMode.managed,
+        bookmark: r.bookmark,
       );
 
   static Progress _progressFromRow(ProgressRow r) => Progress(

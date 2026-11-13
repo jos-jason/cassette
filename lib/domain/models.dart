@@ -217,6 +217,7 @@ class BookFile {
     this.sha256,
     this.localPath,
     this.storageMode = StorageMode.managed,
+    this.bookmark,
   });
 
   final String id;
@@ -239,6 +240,23 @@ class BookFile {
   /// paths change on iOS updates). Linked files: absolute.
   final String? localPath;
   final StorageMode storageMode;
+
+  /// macOS bookmark for a linked file (see `platform/native_files.dart`).
+  final String? bookmark;
+
+  BookFile withLocation(String path, {String? bookmark}) => BookFile(
+        id: id,
+        bookId: bookId,
+        ordinal: ordinal,
+        fileName: fileName,
+        title: title,
+        sizeBytes: sizeBytes,
+        duration: duration,
+        sha256: sha256,
+        localPath: path,
+        storageMode: storageMode,
+        bookmark: bookmark ?? this.bookmark,
+      );
 }
 
 /// The kinds of picture a book can have, as in the Swift app.

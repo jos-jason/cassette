@@ -67,6 +67,10 @@ class BookFiles extends Table with Syncable {
   /// [StorageMode] name. Not synced.
   TextColumn get storageMode => text().withDefault(const Constant('managed'))();
 
+  /// macOS security-scoped bookmark for a linked file, so the sandboxed
+  /// app can read it after a restart (base64). Not synced.
+  TextColumn get bookmark => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -153,12 +157,13 @@ class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onUpgrade: (m, from, to) async {
           if (from < 2) await m.addColumn(bookFiles, bookFiles.title);
+          if (from < 3) await m.addColumn(bookFiles, bookFiles.bookmark);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

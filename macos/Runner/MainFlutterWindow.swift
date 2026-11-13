@@ -9,7 +9,61 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    CassetteFiles.register(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
+}
+
+/// Security-scoped bookmarks for "link in place" (D1). The sandbox only
+/// lets the app read a file the user picked until the app quits; a
+/// bookmark saved now gets that access back on later launches, and also
+/// follows the file if it's moved or renamed.
+enum CassetteFiles {
+  /// Files currently being accessed, so each is started only once.
+  private static var accessing = Set<String>()
+
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "cassette/files", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "createBookmark":
+        guard let path = args["path"] as? String else { return result(argsError) }
+        do {
+          let data = try URL(fileURLWithPath: path).bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            includingResourceValuesForKeys: nil, relativeTo: nil)
+          result(data.base64EncodedString())
+        } catch {
+          result(FlutterError(code: "bookmark", message: error.localizedDescription, details: nil))
+        }
+      case "resolveBookmark":
+        guard let b64 = args["bookmark"] as? String, let data = Data(base64Encoded: b64) else { return result(argsError) }
+        do {
+          var stale = false
+          let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope],
+                            relativeTo: nil, bookmarkDataIsStale: &stale)
+          var ok = accessing.contains(url.path)
+          if !ok {
+            ok = url.startAccessingSecurityScopedResource()
+            if ok { accessing.insert(url.path) }
+          }
+          // A stale bookmark still worked but should be saved again.
+          var fresh: String? = nil
+          if stale, ok {
+            fresh = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                                          includingResourceValuesForKeys: nil, relativeTo: nil).base64EncodedString()
+          }
+          result(["path": url.path, "accessible": ok, "bookmark": fresh as Any])
+        } catch {
+          result(FlutterError(code: "resolve", message: error.localizedDescription, details: nil))
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private static let argsError = FlutterError(code: "args", message: "missing argument", details: nil)
 }
