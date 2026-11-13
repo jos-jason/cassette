@@ -13,6 +13,7 @@ import 'library/importer.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
 import 'sync/engine/clock.dart';
+import 'ui/cassette/cover_colors.dart';
 
 /// Loaded in `main` before the app starts, then injected with an override.
 final settingsProvider = Provider<Settings>((ref) => throw UnimplementedError('override in main'));
@@ -68,6 +69,55 @@ final nowPlayingProvider = StreamProvider<Book?>((ref) async* {
 final currentBookmarksProvider = StreamProvider<List<Bookmark>>((ref) {
   final book = ref.watch(nowPlayingProvider).value;
   return book == null ? Stream.value(const []) : ref.watch(libraryRepositoryProvider).watchBookmarks(book.id);
+});
+
+/// How the library looks: cassette spines or the plain list, and how
+/// bright spine colors taken from covers are.
+class LibraryLook {
+  const LibraryLook({required this.simple, required this.intensity});
+  final bool simple;
+  final double intensity;
+}
+
+class LibraryLookNotifier extends Notifier<LibraryLook> {
+  @override
+  LibraryLook build() {
+    final s = ref.watch(settingsProvider);
+    return LibraryLook(simple: s.useSimpleLibrary, intensity: s.colorIntensity);
+  }
+
+  void setSimple(bool v) {
+    ref.read(settingsProvider).useSimpleLibrary = v;
+    state = LibraryLook(simple: v, intensity: state.intensity);
+  }
+
+  void setIntensity(double v) {
+    ref.read(settingsProvider).colorIntensity = v;
+    state = LibraryLook(simple: state.simple, intensity: v);
+  }
+}
+
+final libraryLookProvider = NotifierProvider<LibraryLookNotifier, LibraryLook>(LibraryLookNotifier.new);
+
+/// A book's box art (cassette spine image), if it has one.
+final boxArtFileProvider = Provider.family<File?, String>((ref, bookId) {
+  final art = ref.watch(artProvider).value?[bookId] ?? const [];
+  final a = art.where((a) => a.kind == ArtKind.boxArt && a.localPath != null).firstOrNull;
+  return a == null ? null : ref.watch(fileStoreProvider).artFile(a.localPath!);
+});
+
+/// Spine colors from a book's cover, at the chosen intensity. Kept
+/// while the app runs, since the same few books scroll by again and again.
+final coverColorsProvider = FutureProvider.family<CoverColors, String>((ref, bookId) async {
+  ref.keepAlive();
+  final cover = ref.watch(coverFileProvider(bookId));
+  final intensity = ref.watch(libraryLookProvider.select((l) => l.intensity));
+  if (cover == null || !await cover.exists()) return CoverColors.fallback;
+  try {
+    return await coverColorsFromFile(cover, intensity: intensity);
+  } catch (_) {
+    return CoverColors.fallback;
+  }
 });
 
 /// Removes a book from the library and deletes its copied audio.

@@ -51,6 +51,14 @@ class Settings {
   bool get showChapterTicker => _prefs.getBool(_tickerKey) ?? true;
   set showChapterTicker(bool v) => _prefs.setBool(_tickerKey, v);
 
+  /// The plain list instead of cassette spines in the library.
+  bool get useSimpleLibrary => _prefs.getBool(_simpleLibraryKey) ?? false;
+  set useSimpleLibrary(bool v) => _prefs.setBool(_simpleLibraryKey, v);
+
+  /// How dark (0) or bright (1) spine colors taken from covers are.
+  double get colorIntensity => _prefs.getDouble(_intensityKey) ?? 0.5;
+  set colorIntensity(double v) => _prefs.setDouble(_intensityKey, v);
+
   /// Desktop: leave imported audio where it is instead of copying it (D1).
   bool get linkInPlace => _prefs.getBool(_linkKey) ?? false;
   set linkInPlace(bool v) => _prefs.setBool(_linkKey, v);
@@ -70,4 +78,6 @@ class Settings {
   static const _cassetteKey = 'cassetteMode';
   static const _coverOnCassetteKey = 'showCoverOnCassette';
   static const _tickerKey = 'showChapterTicker';
+  static const _simpleLibraryKey = 'useSimpleLibrary';
+  static const _intensityKey = 'colorIntensity';
 }

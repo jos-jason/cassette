@@ -7,6 +7,7 @@ import '../../playback/spike/playback_spike_screen.dart';
 import '../../providers.dart';
 import '../cassette/spike/cassette_spike_screen.dart';
 import 'book_tile.dart';
+import 'cassette_spine.dart';
 import 'import_flow.dart';
 
 /// The Library tab: every book in the chosen sort order.
@@ -54,7 +55,7 @@ class LibraryScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Could not load the library: $e')),
         data: (books) => books.isEmpty
             ? const _EmptyLibrary()
-            : _BookList(books: books, bySeries: sort == BookSortOption.series),
+            : _BookList(books: books, bySeries: sort == BookSortOption.series, spines: !ref.watch(libraryLookProvider).simple),
       ),
     );
   }
@@ -113,9 +114,12 @@ class _AddButton extends ConsumerWidget {
 /// The library list. Sorted by series, books are grouped under their
 /// series name, with books outside any series last (as in the Swift app).
 class _BookList extends StatelessWidget {
-  const _BookList({required this.books, required this.bySeries});
+  const _BookList({required this.books, required this.bySeries, required this.spines});
   final List<Book> books;
   final bool bySeries;
+
+  /// Cassette spines (the Swift app's default) or the plain list.
+  final bool spines;
 
   @override
   Widget build(BuildContext context) {
@@ -127,9 +131,12 @@ class _BookList extends StatelessWidget {
         section = book.series;
         items.add(_SectionHeader(book.series.isEmpty ? 'Not in a series' : book.series));
       }
-      items.add(BookTile(book: book));
+      items.add(spines
+          // Room above and to the right for the spine's depth lines.
+          ? Padding(padding: const EdgeInsets.fromLTRB(20, 10, 28, 0), child: CassetteSpine(book: book))
+          : BookTile(book: book));
     }
-    return ListView(children: items);
+    return ListView(padding: EdgeInsets.only(bottom: spines ? 16 : 0), children: items);
   }
 }
 

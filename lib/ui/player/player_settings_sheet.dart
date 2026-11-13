@@ -115,6 +115,25 @@ class _PlayerSettingsState extends ConsumerState<_PlayerSettings> {
               value: settings.showChapterTicker,
               onChanged: (v) => setState(() => settings.showChapterTicker = v),
             ),
+            header('Library'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Simple library'),
+              subtitle: const Text('A plain list instead of cassettes'),
+              value: ref.watch(libraryLookProvider).simple,
+              onChanged: ref.read(libraryLookProvider.notifier).setSimple,
+            ),
+            Text('Cassette color intensity', style: theme.textTheme.bodyMedium),
+            Row(children: [
+              Text('Darker', style: theme.textTheme.bodySmall),
+              Expanded(
+                child: Slider(
+                  value: ref.watch(libraryLookProvider).intensity,
+                  onChanged: ref.read(libraryLookProvider.notifier).setIntensity,
+                ),
+              ),
+              Text('Brighter', style: theme.textTheme.bodySmall),
+            ]),
           ],
         ),
       ),

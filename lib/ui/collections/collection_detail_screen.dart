@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../providers.dart';
 import '../library/book_tile.dart';
+import '../library/cassette_spine.dart';
 import '../player/mini_player_bar.dart';
 
 /// One collection's books, in its order: the order books were added for
@@ -66,7 +67,14 @@ class CollectionDetailScreen extends ConsumerWidget {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-              for (final b in inGroup) BookTile(book: b, collectionId: auto ? null : group.id),
+              for (final b in inGroup)
+                if (ref.watch(libraryLookProvider).simple)
+                  BookTile(book: b, collectionId: auto ? null : group.id)
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 28, 0),
+                    child: CassetteSpine(book: b, collectionId: auto ? null : group.id),
+                  ),
             ]),
     );
   }
