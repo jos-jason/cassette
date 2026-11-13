@@ -21,7 +21,8 @@ class FakePlayer implements BookPlayer {
   final _playing = StreamController<bool>.broadcast();
   final _changes = StreamController<Object?>.broadcast();
   final loads = <(PlayableBook, Duration)>[];
-  double? speed;
+  @override
+  double speed = 1;
 
   @override
   String? currentBookId;
@@ -66,8 +67,17 @@ class FakePlayer implements BookPlayer {
   @override
   Future<void> setSpeed(double v) async => speed = v;
 
+  /// Moves playback along by [d] of book time, as if it had played.
+  void advance(Duration d) => position += d;
+
   @override
   Duration skipInterval = const Duration(seconds: 30);
+
+  final shownChapters = <String?>[];
+  @override
+  void showChapter(String? chapter) {
+    if (shownChapters.isEmpty || shownChapters.last != chapter) shownChapters.add(chapter);
+  }
 }
 
 void main() {
@@ -265,6 +275,29 @@ void main() {
       expect([for (final m in marks) (m.label, m.time)], [('Earlier', sec(10)), ('1:02:03', const Duration(hours: 1, minutes: 2, seconds: 3))],
           reason: 'listed by time');
       expect((marks.last.color, marks.last.note), (BookmarkColor.blue, 'a thought'));
+    });
+
+    test('the lock screen shows the chapter, and follows it across a boundary while playing', () async {
+      final book = await addBook('b', [sec(60), sec(60)]);
+      await repo.saveBookFiles('b', [
+        for (final f in await repo.getBookFiles('b')) BookFile(
+          id: f.id, bookId: f.bookId, ordinal: f.ordinal, fileName: f.fileName, sizeBytes: f.sizeBytes,
+          duration: f.duration, localPath: f.localPath, title: 'Part ${f.ordinal + 1}'),
+      ]);
+      await repo.saveProgress(Progress(bookId: 'b', position: const Duration(milliseconds: 59900), listenedAt: now));
+      await controller.open(book);
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // chapters load
+      expect(player.shownChapters.last, 'Part 1');
+
+      // Playback crosses into part 2; the one timer set for the boundary
+      // (0.1 s away, plus a margin) picks it up without any seek.
+      player.advance(sec(1));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(player.shownChapters.last, 'Part 2');
+
+      await controller.seek(sec(5));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(player.shownChapters.last, 'Part 1', reason: 'seeks update it straight away');
     });
 
     test('restoreLast reopens the last book paused, and forgets a removed one', () async {

@@ -43,7 +43,10 @@ class PlaybackController {
     _subscriptions.add(handler.playingStream.listen(_onPlayingChanged));
     // Every play/pause/seek/speed change re-broadcasts the playback state;
     // save shortly after, once things settle.
-    _subscriptions.add(handler.changes.listen((_) => _scheduleSave()));
+    _subscriptions.add(handler.changes.listen((_) {
+      _scheduleSave();
+      _followChapters();
+    }));
     _lifecycle = AppLifecycleListener(onPause: saveNow, onHide: saveNow, onDetach: saveNow);
   }
 
@@ -60,6 +63,7 @@ class PlaybackController {
   late final AppLifecycleListener _lifecycle;
   Timer? _periodic;
   Timer? _debounce;
+  Timer? _chapterTimer;
   Book? _book;
   Duration? _lastSaved;
 
@@ -173,6 +177,27 @@ class PlaybackController {
       fileTitles: [for (final f in files) f.title],
       embedded: embedded,
     );
+    _followChapters();
+  }
+
+  /// Keeps the lock screen's chapter line right. Rather than watching
+  /// the position (which would wake the app several times a second for
+  /// hours in the background), it sets one timer for when the next
+  /// chapter starts at the current speed, and starts over after every
+  /// play, pause, seek or speed change.
+  void _followChapters() {
+    _chapterTimer?.cancel();
+    _chapterTimer = null;
+    final list = chapters.value;
+    if (_book == null || handler.currentBookId != _book!.id) return;
+    final position = handler.position;
+    final i = chapterIndexAt(list, position);
+    handler.showChapter(i == null ? null : list[i].title);
+    final next = nextChapterStart(list, position);
+    if (!handler.playing || next == null) return;
+    final speed = handler.speed <= 0 ? 1.0 : handler.speed;
+    final wait = Duration(microseconds: ((next - position).inMicroseconds / speed).round()) + const Duration(milliseconds: 100);
+    _chapterTimer = Timer(wait, _followChapters);
   }
 
   /// Bookmarks the book where it is now (or at [at]), as the Swift app's
@@ -241,6 +266,7 @@ class PlaybackController {
     if (_book?.id != bookId) return;
     _periodic?.cancel();
     _debounce?.cancel();
+    _chapterTimer?.cancel();
     await handler.stop();
     _book = null;
     _current.add(null);
@@ -260,6 +286,7 @@ class PlaybackController {
   }
 
   void _onPlayingChanged(bool playing) {
+    _followChapters();
     _periodic?.cancel();
     _periodic = playing ? Timer.periodic(saveInterval, (_) => saveNow()) : null;
     if (!playing) saveNow();
@@ -273,6 +300,7 @@ class PlaybackController {
   Future<void> dispose() async {
     await saveNow();
     _sleepTimer?.cancel();
+    _chapterTimer?.cancel();
     _periodic?.cancel();
     _debounce?.cancel();
     _lifecycle.dispose();

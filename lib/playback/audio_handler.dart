@@ -57,6 +57,12 @@ abstract interface class BookPlayer {
 
   /// How far the skip buttons (and headphone next/previous) jump.
   set skipInterval(Duration interval);
+
+  double get speed;
+
+  /// Shows [chapter] under the book title on the lock screen and in the
+  /// notification (null: the author, for books without chapters).
+  void showChapter(String? chapter);
 }
 
 /// The one audio player in the app.
@@ -134,6 +140,8 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
 
   @override
   String? get currentBookId => _bookId;
+  String _author = '';
+  String? _chapter;
 
   @override
   Stream<Object?> get changes => playbackState;
@@ -169,11 +177,25 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   /// else what the player reports.
   Duration? get duration => _timeline.total > Duration.zero ? _timeline.total : _player.duration;
   Stream<ProcessingState> get processingStateStream => _player.processingStateStream;
+  @override
   double get speed => _player.speed;
   @override
   bool get playing => _player.playing;
   @override
   Stream<bool> get playingStream => _player.playingStream;
+
+  @override
+  void showChapter(String? chapter) {
+    final item = mediaItem.value;
+    if (item == null || chapter == _chapter) return;
+    _chapter = chapter;
+    // Title stays the book; the line under it is the chapter. The author
+    // moves to the album field (CarPlay, some Android versions show it).
+    mediaItem.add(item.copyWith(
+      artist: chapter ?? (_author.isEmpty ? null : _author),
+      album: _author.isEmpty ? null : _author,
+    ));
+  }
 
   Duration _inBook(Duration filePosition) => _timeline.toBook(_index, filePosition);
 
@@ -182,6 +204,8 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   @override
   Future<Duration?> load(PlayableBook book, {Duration startAt = Duration.zero}) async {
     _bookId = book.id;
+    _author = book.author;
+    _chapter = null;
     _timeline = BookTimeline(book.fileDurations);
     final (index, offset) = _timeline.toFile(startAt);
     _index = index;
