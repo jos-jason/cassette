@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../playback/book_chapters.dart';
 import '../../providers.dart';
+import '../bookmarks/bookmark_widgets.dart';
 import '../cassette/cassette_view.dart';
 import 'chapters_sheet.dart';
 import 'player_settings_sheet.dart';
@@ -76,7 +77,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const SizedBox(height: 8),
+                  const Padding(padding: EdgeInsets.only(top: 4), child: BookmarkTimeline()),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 40),
                     child: Text(
@@ -169,13 +170,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   const SizedBox(height: 16),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     const _SleepIndicator(),
-                    ValueListenableBuilder(
-                      valueListenable: controller.chapters,
-                      builder: (_, chapters, _) => IconButton(
-                        tooltip: 'Chapters',
-                        icon: const Icon(Icons.format_list_bulleted),
-                        onPressed: chapters.isEmpty ? null : () => showChapters(context),
-                      ),
+                    IconButton(
+                      tooltip: 'Add bookmark',
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      onPressed: () => showBookmarkEditor(context),
+                    ),
+                    const SizedBox(width: 28),
+                    IconButton(
+                      tooltip: 'Bookmarks & chapters',
+                      icon: const Icon(Icons.format_list_bulleted),
+                      onPressed: () => showChapters(context),
                     ),
                   ]),
                   const SizedBox(height: 12),

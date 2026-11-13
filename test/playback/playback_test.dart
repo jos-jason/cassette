@@ -255,6 +255,18 @@ void main() {
       expect((player.skipInterval, settings.skipSeconds), (sec(15), 15));
     });
 
+    test('a bookmark is placed where the book is, labelled with the time when no label is given', () async {
+      final book = await addBook('b', [sec(4000)]);
+      await controller.open(book, play: false);
+      player.position = const Duration(hours: 1, minutes: 2, seconds: 3);
+      await controller.addBookmark(color: BookmarkColor.blue, note: '  a thought  ');
+      await controller.addBookmark(label: 'Earlier', at: sec(10));
+      final marks = await repo.watchBookmarks('b').first;
+      expect([for (final m in marks) (m.label, m.time)], [('Earlier', sec(10)), ('1:02:03', const Duration(hours: 1, minutes: 2, seconds: 3))],
+          reason: 'listed by time');
+      expect((marks.last.color, marks.last.note), (BookmarkColor.blue, 'a thought'));
+    });
+
     test('restoreLast reopens the last book paused, and forgets a removed one', () async {
       final book = await addBook('b', [sec(100)]);
       await repo.saveProgress(Progress(bookId: 'b', position: sec(50), listenedAt: now));

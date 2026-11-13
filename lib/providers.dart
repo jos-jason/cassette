@@ -64,6 +64,12 @@ final nowPlayingProvider = StreamProvider<Book?>((ref) async* {
   yield* controller.currentBookStream;
 });
 
+/// The playing book's bookmarks, by time.
+final currentBookmarksProvider = StreamProvider<List<Bookmark>>((ref) {
+  final book = ref.watch(nowPlayingProvider).value;
+  return book == null ? Stream.value(const []) : ref.watch(libraryRepositoryProvider).watchBookmarks(book.id);
+});
+
 /// Removes a book from the library and deletes its copied audio.
 Future<void> removeBook(WidgetRef ref, String bookId) async {
   await ref.read(playbackControllerProvider).closeIfCurrent(bookId);

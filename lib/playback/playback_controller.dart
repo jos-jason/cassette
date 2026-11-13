@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../data/file_store.dart';
 import '../data/library_repository.dart';
 import '../data/settings.dart';
+import '../domain/bookmark_export.dart' show bookmarkTime;
 import '../domain/models.dart';
 import '../media/chapters/chapters.dart';
 import '../platform/native_files.dart';
@@ -172,6 +173,24 @@ class PlaybackController {
       fileTitles: [for (final f in files) f.title],
       embedded: embedded,
     );
+  }
+
+  /// Bookmarks the book where it is now (or at [at]), as the Swift app's
+  /// addBookmark: an empty label becomes the time ("1:02:03").
+  Future<Bookmark?> addBookmark({String label = '', BookmarkColor color = BookmarkColor.defaultColor, String note = '', Duration? at}) async {
+    final book = _book;
+    if (book == null) return null;
+    final time = at ?? handler.position;
+    final bookmark = Bookmark(
+      id: LibraryRepository.newId(),
+      bookId: book.id,
+      time: time,
+      label: label.trim().isEmpty ? bookmarkTime(time) : label.trim(),
+      color: color,
+      note: note.trim(),
+    );
+    await repo.saveBookmark(bookmark);
+    return bookmark;
   }
 
   Future<void> nextChapter() async {
