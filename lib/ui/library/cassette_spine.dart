@@ -90,7 +90,7 @@ class CassetteSpine extends ConsumerWidget {
         onTap: () => open(play: false),
         onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
         child: CustomPaint(
-          foregroundPainter: _DepthLines(lineColor),
+          foregroundPainter: SpineDepthLines(lineColor),
           child: Container(
             padding: const EdgeInsets.all(_inset),
             decoration: BoxDecoration(
@@ -217,8 +217,8 @@ class _PlayButton extends StatelessWidget {
 
 /// Short diagonal lines from the corners, up and to the right, that give
 /// the box its depth (the Swift app's overlay Path, same points).
-class _DepthLines extends CustomPainter {
-  _DepthLines(this.color);
+class SpineDepthLines extends CustomPainter {
+  SpineDepthLines(this.color);
   final Color color;
 
   @override
@@ -234,5 +234,5 @@ class _DepthLines extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DepthLines old) => old.color != color;
+  bool shouldRepaint(SpineDepthLines old) => old.color != color;
 }

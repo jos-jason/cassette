@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,7 +54,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final cover = ref.watch(coverFileProvider(book.id));
     final skip = settings.skipSeconds;
     final style = CassetteStyle.values.firstWhere((s) => s.name == settings.cassetteStyle, orElse: () => CassetteStyle.classic);
-    final tint = switch (parseHexColor(book.customColorHex)) { final v? => Color(v), null => null };
+    // As in the Swift app, the Bold cassette takes the middle of the cover.
+    final tint = style == CassetteStyle.bold ? ref.watch(coverCenterColorProvider(book.id)).value : null;
+    final blurred = style == CassetteStyle.classic && settings.showCoverOnCassette && cover != null
+        ? ref.watch(blurredCoverProvider((book.id, const Size(310, 170)))).value
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -96,7 +101,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
                       child: FittedBox(
                         child: showArt && cover != null
-                            ? _CoverArt(file: cover)
+                            ? _CoverArt(file: cover, blurred: ref.watch(blurredCoverProvider((book.id, const Size(330, 330)))).value)
                             : StreamBuilder<bool>(
                                 stream: handler.playingStream,
                                 initialData: handler.playing,
@@ -105,6 +110,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   speed: settings.playbackSpeed,
                                   style: style,
                                   cover: settings.showCoverOnCassette && cover != null ? FileImage(cover) : null,
+                                  blurredCover: blurred,
                                   tint: tint,
                                   bounceTrigger: bounces,
                                   reelFps: 30, // see the S5 notes in the plan
@@ -203,20 +209,33 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
 /// The cover in place of the cassette (tap the cassette), as in the
 /// Swift app's art-only view.
+/// As the Swift app's art view: the cover blurred to fill the square
+/// behind the whole cover, fitted, with a frame.
 class _CoverArt extends StatelessWidget {
-  const _CoverArt({required this.file});
+  const _CoverArt({required this.file, this.blurred});
   final File file;
+  final ui.Image? blurred;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: 330,
-        height: 330,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black, width: 4),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Image.file(file, fit: BoxFit.cover),
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 330,
+        child: Stack(fit: StackFit.expand, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(fit: StackFit.expand, children: [
+              if (blurred != null) RawImage(image: blurred, fit: BoxFit.cover),
+              Image.file(file, fit: BoxFit.contain),
+            ]),
+          ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black, width: 4),
+              ),
+            ),
+          ),
+        ]),
       );
 }
 

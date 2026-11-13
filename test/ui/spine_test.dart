@@ -9,6 +9,7 @@ import 'package:cassette/domain/models.dart';
 import 'package:cassette/providers.dart';
 import 'package:cassette/sync/engine/clock.dart';
 import 'package:cassette/ui/cassette/cover_colors.dart';
+import 'package:cassette/ui/cassette/cover_images.dart';
 import 'package:cassette/ui/library/cassette_spine.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +57,20 @@ void main() {
       expect(bright.value, closeTo(mid.value + (1 - mid.value) * 0.6, 0.01));
       expect(dark.hue, closeTo(mid.hue, 1));
     });
+  });
+
+  test('the Bold color is the average of the 20×20 center pixels only', () {
+    const w = 100, h = 60;
+    final px = Uint8List(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final inCenter = x >= 40 && x < 60 && y >= 20 && y < 40;
+        final i = (y * w + x) * 4;
+        // Center half red, half blue by column; everything else green.
+        px.setAll(i, inCenter ? (x < 50 ? [200, 0, 0, 255] : [0, 0, 100, 255]) : [0, 255, 0, 255]);
+      }
+    }
+    expect(hex(centerColorOf(px, w, h)!), '#640032');
   });
 
   testWidgets('a spine shows title, subtitle, author on two lines and the series number', (tester) async {

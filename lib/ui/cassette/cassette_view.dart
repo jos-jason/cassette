@@ -40,6 +40,7 @@ class CassetteView extends StatefulWidget {
     this.speed = 1.0,
     this.style = CassetteStyle.classic,
     this.cover,
+    this.blurredCover,
     this.tint,
     this.bounceTrigger = 0,
     this.reelFps,
@@ -52,6 +53,11 @@ class CassetteView extends StatefulWidget {
 
   final CassetteStyle style;
   final ImageProvider? cover;
+
+  /// [cover] already blurred to fill the shell (see `cover_images.dart`).
+  /// Without it the classic style blurs live, which redraws the blur on
+  /// every frame the reels turn.
+  final ui.Image? blurredCover;
 
   /// Shell color for [CassetteStyle.bold] (taken from the cover elsewhere).
   final Color? tint;
@@ -189,7 +195,7 @@ class CassetteViewState extends State<CassetteView> with TickerProviderStateMixi
         children: [
           RepaintBoundary(
             child: style == CassetteStyle.classic && cover != null
-                ? _CoverBackground(cover: cover)
+                ? _CoverBackground(cover: cover, blurred: widget.blurredCover)
                 : CustomPaint(
                     size: g,
                     painter: _ShellFillPainter(style == CassetteStyle.bold ? (widget.tint ?? bodyFill) : bodyFill),
@@ -312,8 +318,9 @@ class _ShellOutlinePainter extends CustomPainter {
 /// Classic style: the cover blurred to fill the shell, with the sharp
 /// cover fitted to its height on top.
 class _CoverBackground extends StatelessWidget {
-  const _CoverBackground({required this.cover});
+  const _CoverBackground({required this.cover, this.blurred});
   final ImageProvider cover;
+  final ui.Image? blurred;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -323,10 +330,14 @@ class _CoverBackground extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20, tileMode: TileMode.mirror),
-                child: Image(image: cover, fit: BoxFit.cover),
-              ),
+              if (blurred != null)
+                RawImage(image: blurred, fit: BoxFit.cover)
+              else
+                // The Swift app's blur: sigma 40, edges fading out.
+                ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40, tileMode: TileMode.decal),
+                  child: Image(image: cover, fit: BoxFit.cover),
+                ),
               Image(image: cover, fit: BoxFit.fitHeight),
             ],
           ),

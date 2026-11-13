@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../providers.dart';
 import '../library/book_tile.dart';
+import '../library/cassette_spine.dart' show SpineDepthLines;
 import 'add_to_collection.dart';
 import 'collection_detail_screen.dart';
 
@@ -101,15 +102,89 @@ class CollectionTile extends ConsumerWidget {
     final present = {for (final b in books) b.id};
     final ids = group.bookIds.where(present.contains).toList();
     final manual = group.autoGroupType == null;
+    void open() => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => CollectionDetailScreen(groupId: group.id, auto: group.autoGroupType != null),
+        ));
+    if (!ref.watch(libraryLookProvider).simple) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 28, 0),
+        child: _CollectionCassette(
+          group: group,
+          bookIds: ids,
+          onTap: open,
+          onLongPress: manual ? () => _CollectionMenu.show(context, ref, group) : null,
+        ),
+      );
+    }
     return ListTile(
       leading: CoverGrid(bookIds: ids, size: 56),
       title: Text(group.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text('${ids.length} book${ids.length == 1 ? '' : 's'}'),
       trailing: manual ? _CollectionMenu(group: group) : const Icon(Icons.chevron_right),
       onLongPress: manual ? () => _CollectionMenu.show(context, ref, group) : null,
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => CollectionDetailScreen(groupId: group.id, auto: group.autoGroupType != null),
-      )),
+      onTap: open,
+    );
+  }
+}
+
+/// A collection as a cassette box, as the Swift app's CollectionCassetteRow:
+/// always black with white lines, the cover grid filling the inner box's
+/// height on the left, a divider, then the name and the count.
+class _CollectionCassette extends StatelessWidget {
+  const _CollectionCassette({required this.group, required this.bookIds, required this.onTap, this.onLongPress});
+  final BookGroup group;
+  final List<String> bookIds;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    const line = Colors.white;
+    final n = bookIds.length;
+    return Semantics(
+      button: true,
+      label: '${group.name}, $n book${n == 1 ? '' : 's'}',
+      child: GestureDetector(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: CustomPaint(
+          foregroundPainter: SpineDepthLines(line),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.black, border: Border.all(color: line.withValues(alpha: 0.6), width: 1.2)),
+            child: AspectRatio(
+              aspectRatio: 5.5,
+              child: Container(
+                decoration: BoxDecoration(border: Border.all(color: line.withValues(alpha: 0.5), width: 1.2)),
+                child: LayoutBuilder(
+                  builder: (_, box) => Row(children: [
+                    CoverGrid(bookIds: bookIds, size: box.maxHeight),
+                    Container(width: 1.2, height: 34, margin: const EdgeInsets.only(left: 8), color: line.withValues(alpha: 0.6)),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12, right: 8),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(group.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: line, height: 1.1)),
+                            const SizedBox(height: 4),
+                            Text('$n book${n == 1 ? '' : 's'}',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: line.withValues(alpha: 0.7))),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

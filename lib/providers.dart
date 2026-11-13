@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart' show Color, Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +17,7 @@ import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
 import 'sync/engine/clock.dart';
 import 'ui/cassette/cover_colors.dart';
+import 'ui/cassette/cover_images.dart';
 
 /// Loaded in `main` before the app starts, then injected with an override.
 final settingsProvider = Provider<Settings>((ref) => throw UnimplementedError('override in main'));
@@ -117,6 +121,33 @@ final coverColorsProvider = FutureProvider.family<CoverColors, String>((ref, boo
     return await coverColorsFromFile(cover, intensity: intensity);
   } catch (_) {
     return CoverColors.fallback;
+  }
+});
+
+/// A book's cover blurred to fill [size] (the cassette 310×170, the
+/// cover view 330×330), drawn once and kept while it's shown.
+final blurredCoverProvider = FutureProvider.autoDispose.family<ui.Image?, (String, Size)>((ref, key) async {
+  final (bookId, size) = key;
+  final cover = ref.watch(coverFileProvider(bookId));
+  if (cover == null || !await cover.exists()) return null;
+  try {
+    final image = await renderBlurredCover(cover, size);
+    ref.onDispose(image.dispose);
+    return image;
+  } catch (_) {
+    return null;
+  }
+});
+
+/// The Bold cassette's color: the middle of the cover.
+final coverCenterColorProvider = FutureProvider.family<Color?, String>((ref, bookId) async {
+  ref.keepAlive();
+  final cover = ref.watch(coverFileProvider(bookId));
+  if (cover == null || !await cover.exists()) return null;
+  try {
+    return await coverCenterColor(cover);
+  } catch (_) {
+    return null;
   }
 });
 
