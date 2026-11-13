@@ -52,6 +52,7 @@ dependencies:
   audio_service_mpris: ^0.2.1
   audio_service_win: ^0.0.3
   file_picker: ^13.3.3
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
