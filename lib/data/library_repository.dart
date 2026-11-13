@@ -345,6 +345,28 @@ class LibraryRepository {
     });
   }
 
+  /// Tombstones a manual collection and its memberships. The books stay.
+  Future<void> deleteGroup(String id) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await (_db.update(_db.groups)..where((g) => g.id.equals(id))).write(
+          GroupsCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
+      await (_db.update(_db.groupBooks)..where((m) => m.groupId.equals(id))).write(
+          GroupBooksCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
+      await _log('group', id, stamp, {'deleted': true});
+    });
+  }
+
+  /// Adds [bookId] at the end of [groupId] (books keep the order they were
+  /// added in, as in the Swift app). Adding a book that's already there
+  /// does nothing.
+  Future<void> appendToGroup(String groupId, String bookId) async {
+    final existing = await (_db.select(_db.groupBooks)..where((m) => m.groupId.equals(groupId) & m.deleted.equals(false))).get();
+    if (existing.any((m) => m.bookId == bookId)) return;
+    final last = existing.fold<double>(0, (max, m) => m.sortKey > max ? m.sortKey : max);
+    await addToGroup(groupId, bookId, sortKey: last + 1);
+  }
+
   Future<void> addToGroup(String groupId, String bookId, {double sortKey = 0}) async {
     final stamp = _clock.tick().toString();
     await _db.transaction(() async {

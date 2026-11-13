@@ -121,6 +121,11 @@ final sortedBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
   return ref.watch(booksProvider).whenData((books) => sortBooks(books, option));
 });
 
+/// The user's own collections, by name.
+final manualCollectionsProvider = StreamProvider<List<BookGroup>>(
+  (ref) => ref.watch(libraryRepositoryProvider).watchGroups(),
+);
+
 final autoCollectionsProvider = Provider<List<BookGroup>>((ref) {
   final books = ref.watch(booksProvider).value ?? const [];
   return autoCollections(books);
