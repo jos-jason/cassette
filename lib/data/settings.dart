@@ -40,10 +40,15 @@ class Settings {
   double get playbackSpeed => _prefs.getDouble(_speedKey) ?? 1.0;
   set playbackSpeed(double v) => _prefs.setDouble(_speedKey, v);
 
+  /// The book loaded in the player, reopened (paused) at launch.
+  String? get lastBookId => _prefs.getString(_lastBookKey);
+  set lastBookId(String? v) => v == null ? _prefs.remove(_lastBookKey) : _prefs.setString(_lastBookKey, v);
+
   // Key names match the Swift app's UserDefaults keys where one existed.
   static const _deviceIdKey = 'device_id';
   static const _sortKey = 'casset_sort_preference';
   static const _appearanceKey = 'appAppearance';
   static const _skipKey = 'skipDuration';
   static const _speedKey = 'playbackSpeed';
+  static const _lastBookKey = 'last_book_id';
 }

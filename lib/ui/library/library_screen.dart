@@ -6,6 +6,8 @@ import '../../domain/sorting.dart';
 import '../../playback/spike/playback_spike_screen.dart';
 import '../../providers.dart';
 import '../cassette/spike/cassette_spike_screen.dart';
+import '../../playback/playback_controller.dart';
+import '../player/mini_player_bar.dart';
 import 'format.dart';
 import 'import_flow.dart';
 
@@ -50,15 +52,16 @@ class LibraryScreen extends ConsumerWidget {
           ),
         ],
       ),
+      bottomNavigationBar: const SafeArea(
+        minimum: EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: MiniPlayerBar(),
+      ),
       body: books.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not load the library: $e')),
         data: (books) => books.isEmpty
             ? const _EmptyLibrary()
-            : ListView.builder(
-                itemCount: books.length,
-                itemBuilder: (_, i) => _BookTile(book: books[i]),
-              ),
+            : _BookList(books: books, bySeries: sort == BookSortOption.series),
       ),
     );
   }
@@ -158,7 +161,51 @@ class _BookTile extends ConsumerWidget {
         subtitle: Text([book.author, if (book.duration > Duration.zero) formatDuration(book.duration)]
             .where((s) => s.isNotEmpty)
             .join(' · ')),
+        onTap: () async {
+          try {
+            await ref.read(playbackControllerProvider).open(book);
+          } on BookUnavailableException catch (e) {
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          }
+        },
       ),
+    );
+  }
+}
+
+/// The library list. Sorted by series, books are grouped under their
+/// series name, with books outside any series last (as in the Swift app).
+class _BookList extends StatelessWidget {
+  const _BookList({required this.books, required this.bySeries});
+  final List<Book> books;
+  final bool bySeries;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <Widget>[];
+    final grouped = bySeries && books.any((b) => b.series.isNotEmpty);
+    String? section;
+    for (final book in books) {
+      if (grouped && (section == null || book.series != section)) {
+        section = book.series;
+        items.add(_SectionHeader(book.series.isEmpty ? 'Not in a series' : book.series));
+      }
+      items.add(_BookTile(book: book));
+    }
+    return ListView(children: items);
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      child: Text(text, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
     );
   }
 }

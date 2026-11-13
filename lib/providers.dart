@@ -11,6 +11,7 @@ import 'domain/models.dart';
 import 'domain/sorting.dart';
 import 'library/importer.dart';
 import 'playback/audio_handler.dart';
+import 'playback/playback_controller.dart';
 import 'sync/engine/clock.dart';
 
 /// Loaded in `main` before the app starts, then injected with an override.
@@ -45,8 +46,27 @@ final coverFileProvider = Provider.family<File?, String>((ref, bookId) {
   return null;
 });
 
+final playbackControllerProvider = Provider<PlaybackController>((ref) {
+  final controller = PlaybackController(
+    handler: ref.watch(audioHandlerProvider),
+    repo: ref.watch(libraryRepositoryProvider),
+    store: ref.watch(fileStoreProvider),
+    settings: ref.watch(settingsProvider),
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
+/// The book in the player (for the mini player bar).
+final nowPlayingProvider = StreamProvider<Book?>((ref) async* {
+  final controller = ref.watch(playbackControllerProvider);
+  yield controller.currentBook;
+  yield* controller.currentBookStream;
+});
+
 /// Removes a book from the library and deletes its copied audio.
 Future<void> removeBook(WidgetRef ref, String bookId) async {
+  await ref.read(playbackControllerProvider).closeIfCurrent(bookId);
   await ref.read(libraryRepositoryProvider).deleteBook(bookId);
   await ref.read(fileStoreProvider).deleteBookAudio(bookId);
 }

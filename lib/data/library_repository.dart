@@ -207,9 +207,23 @@ class LibraryRepository {
     return query.watchSingleOrNull().map((r) => r == null ? null : _progressFromRow(r));
   }
 
+  Future<Progress?> getProgress(String bookId) async {
+    final row = await (_db.select(_db.progressEntries)
+          ..where((p) => p.bookId.equals(bookId) & p.deleted.equals(false)))
+        .getSingleOrNull();
+    return row == null ? null : _progressFromRow(row);
+  }
+
+  /// Saves the listening position. Called every few seconds while playing,
+  /// so it replaces this book's earlier unsent progress entry in the
+  /// change log instead of adding one each time: only the latest
+  /// position needs to sync.
   Future<void> saveProgress(Progress progress) async {
     final stamp = _clock.tick().toString();
     await _db.transaction(() async {
+      await (_db.delete(_db.changeLog)
+            ..where((c) => c.entity.equals('progress') & c.entityId.equals(progress.bookId)))
+          .go();
       await _db.into(_db.progressEntries).insertOnConflictUpdate(ProgressEntriesCompanion.insert(
             bookId: progress.bookId,
             positionMs: progress.position.inMilliseconds,

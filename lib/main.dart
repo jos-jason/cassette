@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,14 +21,16 @@ Future<void> main() async {
   final audio = await CassetteAudioHandler.init(
     skipInterval: Duration(seconds: settings.skipSeconds),
   );
-  runApp(ProviderScope(
-    overrides: [
-      settingsProvider.overrideWithValue(settings),
-      fileStoreProvider.overrideWithValue(store),
-      audioHandlerProvider.overrideWithValue(audio),
-    ],
-    child: const CassetteApp(),
-  ));
+  final container = ProviderContainer(overrides: [
+    settingsProvider.overrideWithValue(settings),
+    fileStoreProvider.overrideWithValue(store),
+    audioHandlerProvider.overrideWithValue(audio),
+  ]);
+  // The last book comes back paused, so the mini player is there at launch.
+  unawaited(container.read(playbackControllerProvider).restoreLast().catchError((Object e) {
+    debugPrint('Could not reopen the last book: $e');
+  }));
+  runApp(UncontrolledProviderScope(container: container, child: const CassetteApp()));
 }
 
 class CassetteApp extends ConsumerWidget {

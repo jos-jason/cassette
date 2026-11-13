@@ -6,21 +6,54 @@ import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
+import 'book_timeline.dart';
+
 /// What the player needs to know about a book to play it.
 class PlayableBook {
-  const PlayableBook({
+  PlayableBook({
     required this.id,
-    required this.file,
+    required this.files,
+    List<Duration>? fileDurations,
     required this.title,
     this.author = '',
     this.artUri,
-  });
+  }) : fileDurations = fileDurations ?? List.filled(files.length, Duration.zero);
+
+  /// A single-file book.
+  PlayableBook.single({required String id, required File file, required String title, String author = '', Uri? artUri})
+      : this(id: id, files: [file], title: title, author: author, artUri: artUri);
 
   final String id;
-  final File file;
+
+  /// In play order; played back to back without a gap.
+  final List<File> files;
+
+  /// Each file's length (from import), so positions can be given for the
+  /// whole book before the player has opened every file.
+  final List<Duration> fileDurations;
   final String title;
   final String author;
   final Uri? artUri;
+}
+
+/// What [PlaybackController] needs from the player. The audio handler
+/// implements it; tests use a fake.
+abstract interface class BookPlayer {
+  String? get currentBookId;
+  bool get playing;
+  Stream<bool> get playingStream;
+
+  /// Fires on every play, pause, seek and speed change.
+  Stream<Object?> get changes;
+  Duration get position;
+  Future<Duration?> load(PlayableBook book, {Duration startAt});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> seek(Duration position);
+  Future<void> fastForward();
+  Future<void> rewind();
+  Future<void> setSpeed(double speed);
 }
 
 /// The one audio player in the app.
@@ -38,13 +71,20 @@ class PlayableBook {
 /// app state: UI that shows the time listens to [positionStream] directly,
 /// so nothing else rebuilds several times a second (lesson from the Swift
 /// app's PlaybackClock).
-class CassetteAudioHandler extends BaseAudioHandler with SeekHandler {
+class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements BookPlayer {
   CassetteAudioHandler._(this._player, {required this.skipInterval}) {
     _player.playbackEventStream.listen(_broadcastState, onError: _onPlaybackError);
     _player.speedStream.listen((_) => _broadcastState(_player.playbackEvent));
+    // Follows the player into the next file as the book plays on. While
+    // a seek is under way the player can still report the old file, so
+    // its reports are ignored until the seek is done.
+    _player.currentIndexStream.listen((i) {
+      if (i != null && _seeks == 0) _index = i;
+    });
     _player.durationStream.listen((d) {
       final item = mediaItem.value;
-      if (item != null && d != null) mediaItem.add(item.copyWith(duration: d));
+      final total = duration;
+      if (item != null && total != null && item.duration != total) mediaItem.add(item.copyWith(duration: total));
     });
   }
 
@@ -73,28 +113,61 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler {
   final AudioPlayer _player;
   Duration skipInterval;
   String? _bookId;
+  BookTimeline _timeline = BookTimeline(const []);
+
+  /// The file playing. Kept here rather than read from the player because
+  /// the player's index lags a seek into another file by a moment, and a
+  /// second skip in that moment would be measured from the wrong file.
+  int _index = 0;
+  int _seeks = 0;
 
   /// Errors the player raised, for the UI to show.
   final errors = StreamController<String>.broadcast();
 
+  @override
   String? get currentBookId => _bookId;
-  Stream<Duration> get positionStream => _player.positionStream;
-  Duration get position => _player.position;
-  Duration? get duration => _player.duration;
+
+  @override
+  Stream<Object?> get changes => playbackState;
+
+  /// Position in the whole book (across files), updated a few times a
+  /// second while listened to.
+  Stream<Duration> get positionStream => _player.positionStream.map(_inBook);
+  @override
+  Duration get position => _inBook(_player.position);
+
+  /// The whole book's length: the files' lengths from import when known,
+  /// else what the player reports.
+  Duration? get duration => _timeline.total > Duration.zero ? _timeline.total : _player.duration;
+  Stream<ProcessingState> get processingStateStream => _player.processingStateStream;
   double get speed => _player.speed;
+  @override
   bool get playing => _player.playing;
+  @override
   Stream<bool> get playingStream => _player.playingStream;
 
-  /// Loads [book] and moves to [startAt]. Does not start playing.
+  Duration _inBook(Duration filePosition) => _timeline.toBook(_index, filePosition);
+
+  /// Loads [book] and moves to [startAt] (a position in the whole book).
+  /// Does not start playing. Returns the book's length.
+  @override
   Future<Duration?> load(PlayableBook book, {Duration startAt = Duration.zero}) async {
     _bookId = book.id;
+    _timeline = BookTimeline(book.fileDurations);
+    final (index, offset) = _timeline.toFile(startAt);
+    _index = index;
     mediaItem.add(MediaItem(
       id: book.id,
       title: book.title,
       artist: book.author.isEmpty ? null : book.author,
       artUri: book.artUri,
+      duration: _timeline.total > Duration.zero ? _timeline.total : null,
     ));
-    final duration = await _player.setFilePath(book.file.path, initialPosition: startAt);
+    await _player.setAudioSources(
+      [for (final f in book.files) AudioSource.file(f.path)],
+      initialIndex: index,
+      initialPosition: offset,
+    );
     return duration;
   }
 
@@ -114,8 +187,19 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
+  /// Seeks to [position] in the whole book.
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    final (index, offset) = _timeline.toFile(position);
+    if (_timeline.fileCount <= 1) return _player.seek(offset);
+    _index = index;
+    _seeks++;
+    try {
+      await _player.seek(offset, index: index);
+    } finally {
+      _seeks--;
+    }
+  }
 
   @override
   Future<void> fastForward() => _skipBy(skipInterval);
@@ -135,11 +219,11 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
 
   Future<void> _skipBy(Duration delta) {
-    final total = _player.duration ?? Duration.zero;
-    var target = _player.position + delta;
+    final total = duration ?? Duration.zero;
+    var target = position + delta;
     if (target < Duration.zero) target = Duration.zero;
     if (total > Duration.zero && target > total) target = total;
-    return _player.seek(target);
+    return seek(target);
   }
 
   Future<void> _configureSession() async {
@@ -189,7 +273,7 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler {
       playing: playing,
       // The OS extrapolates position from these, so this is only re-sent on
       // real changes (play, pause, seek, speed), not every tick.
-      updatePosition: _player.position,
+      updatePosition: position,
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
     ));

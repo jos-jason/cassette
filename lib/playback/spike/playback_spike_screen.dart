@@ -88,7 +88,7 @@ class _PlaybackSpikeScreenState extends State<PlaybackSpikeScreen> {
     });
     try {
       final watch = Stopwatch()..start();
-      final duration = await handler.load(PlayableBook(
+      final duration = await handler.load(PlayableBook.single(
         id: file.path,
         file: file,
         title: p.basenameWithoutExtension(file.path),
