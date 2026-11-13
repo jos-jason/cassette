@@ -112,7 +112,7 @@ void main() {
     await write('Emma/Emma Audiobook Cover.png', [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1]);
     final report = await importer.run((await scanAndPlan()).books);
     final art = await repo.getArt(report.imported.single.id);
-    expect(art.single.kind, ArtKind.cover);
+    expect(art.single.kind, ArtKind.embedded, reason: 'found at import, not a user-chosen cover');
     expect(art.single.localPath, endsWith('.png'));
   });
 

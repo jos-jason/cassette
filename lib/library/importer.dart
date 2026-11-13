@@ -94,14 +94,15 @@ class Importer {
       await repo.saveBookFiles(bookId, files);
 
       // Embedded art first, as in the Swift app; else an image found
-      // next to the files.
+      // next to the files. Both count as found at import, so "remove
+      // custom cover" never removes them.
       final embedded = proposed.files.map((f) => f.metadata.artwork).nonNulls.firstOrNull;
       if (embedded != null) {
         final (hash, path) = await store.saveArt(embedded.bytes);
         await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
       } else if (proposed.coverPath case final cover?) {
         final (hash, path) = await store.saveArt(await File(cover).readAsBytes());
-        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.cover, sha256: hash, localPath: path));
+        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
       }
       return book;
     } catch (_) {

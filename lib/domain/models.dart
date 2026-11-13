@@ -243,10 +243,11 @@ class BookFile {
 
 /// The kinds of picture a book can have, as in the Swift app.
 enum ArtKind {
-  /// Found in the audio file's tags at import.
+  /// Found at import: in the audio file's tags, or an image next to the
+  /// files (the Swift app's `artworkFilename`).
   embedded,
 
-  /// An image file found next to the audio at import, or chosen by the user.
+  /// A square cover the user chose; shown instead of [embedded].
   cover,
 
   /// A separate image for the cassette.
@@ -265,3 +266,16 @@ class BookArt {
   /// Path relative to the art folder, when the image is on this device.
   final String? localPath;
 }
+
+// MARK: Colors
+
+/// "#RRGGBB" (the Swift app's format) to 0xFFRRGGBB, or null if malformed.
+int? parseHexColor(String? hex) {
+  final h = hex?.trim().replaceFirst('#', '');
+  if (h == null || h.length != 6) return null;
+  final v = int.tryParse(h, radix: 16);
+  return v == null ? null : 0xFF000000 | v;
+}
+
+/// 0xAARRGGBB to "#RRGGBB" (alpha dropped, as in the Swift app).
+String hexColor(int argb) => '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';

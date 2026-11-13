@@ -87,6 +87,20 @@ class LibraryRepository {
     });
   }
 
+  /// Gives every book in [series] these cassette colors (the Swift app's
+  /// "Apply text color to series"). A null color is left as it is.
+  Future<void> applyColorsToSeries(String series, {String? textColorHex, String? boxColorHex}) async {
+    if (series.isEmpty) return;
+    final rows = await (_db.select(_db.books)..where((b) => b.series.equals(series) & b.deleted.equals(false))).get();
+    for (final r in rows) {
+      final book = _bookFromRow(r);
+      await saveBook(book.copyWith(
+        customColorHex: boxColorHex == null ? null : () => boxColorHex,
+        customTextColorHex: textColorHex == null ? null : () => textColorHex,
+      ));
+    }
+  }
+
   /// Tombstones the book and its bookmarks, progress and memberships.
   Future<void> deleteBook(String id) async {
     final stamp = _clock.tick().toString();
@@ -173,6 +187,16 @@ class LibraryRepository {
             deleted: const Value(false),
           ));
       await _log('art', '${art.bookId}/${art.kind.name}', stamp, {'sha256': art.sha256});
+    });
+  }
+
+  /// Removes one of a book's pictures (a tombstone, so it syncs).
+  Future<void> deleteArt(String bookId, ArtKind kind) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await (_db.update(_db.art)..where((a) => a.bookId.equals(bookId) & a.kind.equals(kind.name))).write(
+          ArtCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
+      await _log('art', '$bookId/${kind.name}', stamp, {'deleted': true});
     });
   }
 

@@ -17,8 +17,10 @@ class MiniPlayerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final book = ref.watch(nowPlayingProvider).value;
-    if (book == null) return const SizedBox.shrink();
+    final loaded = ref.watch(nowPlayingProvider).value;
+    if (loaded == null) return const SizedBox.shrink();
+    // The library's copy, so edits (a new title) show straight away.
+    final book = ref.watch(booksProvider).value?.where((b) => b.id == loaded.id).firstOrNull ?? loaded;
     final controller = ref.watch(playbackControllerProvider);
     final handler = ref.watch(audioHandlerProvider);
     final cover = ref.watch(coverFileProvider(book.id));
