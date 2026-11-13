@@ -1,0 +1,122 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+import '../data/file_store.dart';
+import '../data/library_repository.dart';
+import '../domain/models.dart';
+import '../media/fingerprint.dart';
+import 'import_plan.dart';
+
+class ImportProgress {
+  const ImportProgress({required this.bookIndex, required this.bookCount, required this.title, required this.bytesDone, required this.bytesTotal});
+  final int bookIndex;
+  final int bookCount;
+  final String title;
+  final int bytesDone;
+  final int bytesTotal;
+  double get fraction => bytesTotal == 0 ? 1 : bytesDone / bytesTotal;
+}
+
+class ImportReport {
+  final imported = <Book>[];
+  final skipped = <SkippedFile>[];
+  final failed = <(String title, Object error)>[];
+}
+
+/// Copies proposed books into the library and saves them (D1: copy in).
+class Importer {
+  Importer(this.repo, this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  final LibraryRepository repo;
+  final FileStore store;
+  final DateTime Function() _now;
+
+  Future<ImportReport> run(List<ProposedBook> books, {void Function(ImportProgress)? onProgress}) async {
+    final report = ImportReport();
+    final total = books.fold<int>(0, (sum, b) => sum + b.sizeBytes);
+    var done = 0;
+    for (final (i, book) in books.indexed) {
+      void progress() => onProgress?.call(
+          ImportProgress(bookIndex: i, bookCount: books.length, title: book.title, bytesDone: done, bytesTotal: total));
+      progress();
+      try {
+        final fingerprint = await bookFingerprint(book.files.map((f) => File(f.path)).toList());
+        if (await repo.findByFingerprint(fingerprint) != null) {
+          report.skipped.add(SkippedFile(book.files.first.path, SkipReason.duplicate, book.title));
+          done += book.sizeBytes;
+          continue;
+        }
+        final saved = await _importOne(book, fingerprint, (bytes) {
+          done += bytes;
+          progress();
+        });
+        report.imported.add(saved);
+      } catch (e) {
+        report.failed.add((book.title, e));
+      }
+    }
+    return report;
+  }
+
+  Future<Book> _importOne(ProposedBook proposed, String fingerprint, void Function(int) onBytes) async {
+    final bookId = LibraryRepository.newId();
+    try {
+      final titles = proposed.fileTitles;
+      final files = <BookFile>[];
+      for (final (i, f) in proposed.files.indexed) {
+        final relative = await store.copyIn(bookId, i, File(f.path), onBytes: onBytes);
+        files.add(BookFile(
+          id: LibraryRepository.newId(),
+          bookId: bookId,
+          ordinal: i,
+          fileName: f.fileName,
+          title: titles[i],
+          sizeBytes: f.sizeBytes,
+          duration: f.duration,
+          localPath: relative,
+        ));
+      }
+
+      final now = _now();
+      final book = Book(
+        id: bookId,
+        title: proposed.title,
+        author: proposed.author,
+        genre: proposed.genre,
+        duration: proposed.duration,
+        dateAdded: now,
+        lastInteracted: now,
+        fingerprint: fingerprint,
+      );
+      await repo.saveBook(book);
+      await repo.saveBookFiles(bookId, files);
+
+      // Embedded art first, as in the Swift app; else an image found
+      // next to the files.
+      final embedded = proposed.files.map((f) => f.metadata.artwork).nonNulls.firstOrNull;
+      if (embedded != null) {
+        final (hash, path) = await store.saveArt(embedded.bytes);
+        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
+      } else if (proposed.coverPath case final cover?) {
+        final (hash, path) = await store.saveArt(await File(cover).readAsBytes());
+        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.cover, sha256: hash, localPath: path));
+      }
+      return book;
+    } catch (_) {
+      await store.deleteBookAudio(bookId);
+      if (await repo.getBook(bookId) != null) await repo.deleteBook(bookId);
+      rethrow;
+    }
+  }
+}
+
+/// A book's fingerprint: its file's, or for a multi-file book a hash of
+/// its files' fingerprints in order, so the same tracks imported the same
+/// way on two devices match.
+Future<String> bookFingerprint(List<File> files) async {
+  if (files.length == 1) return fingerprintFile(files.single);
+  final parts = [for (final f in files) await fingerprintFile(f)];
+  return 'v1m:${sha256.convert(utf8.encode(parts.join('\n')))}';
+}

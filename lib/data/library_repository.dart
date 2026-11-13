@@ -101,6 +101,10 @@ class LibraryRepository {
               deleted: const Value(true),
               updatedAt: Value(tomb.updatedAt),
               updatedBy: Value(tomb.updatedBy)));
+      await (_db.update(_db.bookFiles)..where((f) => f.bookId.equals(id))).write(BookFilesCompanion(
+          deleted: const Value(true), updatedAt: Value(tomb.updatedAt), updatedBy: Value(tomb.updatedBy)));
+      await (_db.update(_db.art)..where((a) => a.bookId.equals(id))).write(ArtCompanion(
+          deleted: const Value(true), updatedAt: Value(tomb.updatedAt), updatedBy: Value(tomb.updatedBy)));
       await (_db.update(_db.groupBooks)..where((g) => g.bookId.equals(id))).write(
           GroupBooksCompanion(
               deleted: const Value(true),
@@ -108,6 +112,91 @@ class LibraryRepository {
               updatedBy: Value(tomb.updatedBy)));
       await _log('book', id, stamp, {'deleted': true});
     });
+  }
+
+  // MARK: Book files
+
+  /// Replaces [bookId]'s files with [files].
+  Future<void> saveBookFiles(String bookId, List<BookFile> files) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await (_db.delete(_db.bookFiles)..where((f) => f.bookId.equals(bookId))).go();
+      for (final f in files) {
+        await _db.into(_db.bookFiles).insert(BookFilesCompanion.insert(
+              id: f.id,
+              bookId: bookId,
+              ordinal: f.ordinal,
+              sizeBytes: f.sizeBytes,
+              durationMs: Value(f.duration.inMilliseconds),
+              sha256: Value(f.sha256),
+              fileName: f.fileName,
+              title: Value(f.title),
+              localPath: Value(f.localPath),
+              storageMode: Value(f.storageMode.name),
+              updatedAt: stamp,
+              updatedBy: _clock.deviceId,
+              deleted: const Value(false),
+            ));
+        await _log('bookFile', f.id, stamp, {
+          'bookId': bookId,
+          'ordinal': f.ordinal,
+          'sizeBytes': f.sizeBytes,
+          'durationMs': f.duration.inMilliseconds,
+          'sha256': f.sha256,
+          'fileName': f.fileName,
+          'title': f.title,
+        });
+      }
+    });
+  }
+
+  Future<List<BookFile>> getBookFiles(String bookId) async {
+    final rows = await (_db.select(_db.bookFiles)
+          ..where((f) => f.bookId.equals(bookId) & f.deleted.equals(false))
+          ..orderBy([(f) => OrderingTerm.asc(f.ordinal)]))
+        .get();
+    return rows.map(_bookFileFromRow).toList();
+  }
+
+  // MARK: Art
+
+  Future<void> saveArt(BookArt art) async {
+    final stamp = _clock.tick().toString();
+    await _db.transaction(() async {
+      await _db.into(_db.art).insertOnConflictUpdate(ArtCompanion.insert(
+            bookId: art.bookId,
+            kind: art.kind.name,
+            sha256: art.sha256,
+            localPath: Value(art.localPath),
+            updatedAt: stamp,
+            updatedBy: _clock.deviceId,
+            deleted: const Value(false),
+          ));
+      await _log('art', '${art.bookId}/${art.kind.name}', stamp, {'sha256': art.sha256});
+    });
+  }
+
+  /// Every book's pictures, by book id.
+  Stream<Map<String, List<BookArt>>> watchArt() {
+    final query = _db.select(_db.art)..where((a) => a.deleted.equals(false));
+    return query.watch().map((rows) {
+      final out = <String, List<BookArt>>{};
+      for (final r in rows) {
+        final kind = ArtKind.values.asNameMap()[r.kind];
+        if (kind == null) continue;
+        out.putIfAbsent(r.bookId, () => []).add(BookArt(bookId: r.bookId, kind: kind, sha256: r.sha256, localPath: r.localPath));
+      }
+      return out;
+    });
+  }
+
+  Future<List<BookArt>> getArt(String bookId) async {
+    final rows = await (_db.select(_db.art)..where((a) => a.bookId.equals(bookId) & a.deleted.equals(false))).get();
+    return [
+      for (final r in rows)
+        if (ArtKind.values.asNameMap()[r.kind] case final kind?)
+          BookArt(bookId: r.bookId, kind: kind, sha256: r.sha256, localPath: r.localPath),
+    ];
   }
 
   // MARK: Progress
@@ -264,6 +353,19 @@ class LibraryRepository {
         boxArtPrompt: r.boxArtPrompt,
         fingerprint: r.fingerprint,
         audioStatus: AudioStatus.values.asNameMap()[r.audioStatus] ?? AudioStatus.local,
+      );
+
+  static BookFile _bookFileFromRow(BookFileRow r) => BookFile(
+        id: r.id,
+        bookId: r.bookId,
+        ordinal: r.ordinal,
+        fileName: r.fileName,
+        title: r.title,
+        sizeBytes: r.sizeBytes,
+        duration: Duration(milliseconds: r.durationMs),
+        sha256: r.sha256,
+        localPath: r.localPath,
+        storageMode: StorageMode.values.asNameMap()[r.storageMode] ?? StorageMode.managed,
       );
 
   static Progress _progressFromRow(ProgressRow r) => Progress(

@@ -1,0 +1,268 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../../library/import_plan.dart';
+import '../../library/import_scanner.dart';
+import '../../library/importer.dart';
+import '../../providers.dart';
+import 'format.dart';
+
+/// Add files or a folder: pick, read, ask about folders that look like
+/// one book (D3), copy in, then say what happened.
+Future<void> startImport(BuildContext context, WidgetRef ref, {required bool folder}) async {
+  final List<String> paths;
+  if (folder) {
+    final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose a folder of audiobooks');
+    if (dir == null) return;
+    paths = [dir];
+  } else {
+    final picked = await FilePicker.pickFiles(
+      dialogTitle: 'Choose audiobooks',
+      type: FileType.custom,
+      allowedExtensions: const ['m4b', 'm4a', 'mp3'],
+    );
+    paths = [for (final f in picked) ?f.path];
+  }
+  if (paths.isEmpty || !context.mounted) return;
+
+  // 1. Read the files.
+  final scanProgress = ValueNotifier<ScanProgress?>(null);
+  final scan = await _withProgressDialog(
+    context,
+    () => scanForImport(paths, onProgress: (p) => scanProgress.value = p),
+    ValueListenableBuilder(
+      valueListenable: scanProgress,
+      builder: (_, p, _) => _ProgressBody(
+        title: 'Reading files…',
+        detail: p == null ? '' : '${p.done} of ${p.total}  ${p.current}',
+        fraction: p == null || p.total == 0 ? null : p.done / p.total,
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  final plan = planImport(scan.files, skipped: scan.skipped);
+  if (plan.books.isEmpty && plan.skipped.isEmpty) {
+    _say(context, 'No M4B, M4A or MP3 files there.');
+    return;
+  }
+
+  // 2. Ask, if there's anything to ask.
+  if (plan.needsReview) {
+    final go = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => ImportReviewScreen(plan: plan),
+    ));
+    if (go != true || !context.mounted) return;
+  }
+  final books = plan.books;
+  if (books.isEmpty) return;
+
+  // 3. Copy in.
+  final importProgress = ValueNotifier<ImportProgress?>(null);
+  final report = await _withProgressDialog(
+    context,
+    () => ref.read(importerProvider).run(books, onProgress: (p) => importProgress.value = p),
+    ValueListenableBuilder(
+      valueListenable: importProgress,
+      builder: (_, p, _) => _ProgressBody(
+        title: p == null || p.bookCount == 1 ? 'Adding book…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
+        detail: p == null ? '' : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
+        fraction: p?.fraction,
+      ),
+    ),
+  );
+  // file_picker copies picked files into a cache on iOS and Android.
+  unawaited(FilePicker.clearTemporaryFiles().catchError((Object _) {}));
+  if (context.mounted) _say(context, _summary(report));
+}
+
+String _summary(ImportReport r) {
+  final parts = <String>[
+    if (r.imported.isNotEmpty) 'Added ${r.imported.length == 1 ? '"${r.imported.single.title}"' : '${r.imported.length} books'}.',
+    if (r.skipped.isNotEmpty) '${r.skipped.length} already in your library.',
+    if (r.failed.isNotEmpty) 'Couldn\'t add ${r.failed.map((f) => '"${f.$1}"').join(', ')}.',
+  ];
+  return parts.isEmpty ? 'Nothing added.' : parts.join(' ');
+}
+
+void _say(BuildContext context, String message) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+Future<T> _withProgressDialog<T>(BuildContext context, Future<T> Function() work, Widget body) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(canPop: false, child: AlertDialog(content: body)),
+  ));
+  try {
+    return await work();
+  } finally {
+    nav.pop();
+  }
+}
+
+class _ProgressBody extends StatelessWidget {
+  const _ProgressBody({required this.title, required this.detail, this.fraction});
+  final String title;
+  final String detail;
+  final double? fraction;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 16),
+          LinearProgressIndicator(value: fraction),
+          const SizedBox(height: 8),
+          Text(detail, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      );
+}
+
+/// Shows what will be added, asks "one book or separate books?" for each
+/// folder that looks like one book, and lists files that can't be added.
+class ImportReviewScreen extends StatefulWidget {
+  const ImportReviewScreen({super.key, required this.plan});
+  final ImportPlan plan;
+
+  @override
+  State<ImportReviewScreen> createState() => _ImportReviewScreenState();
+}
+
+class _ImportReviewScreenState extends State<ImportReviewScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final plan = widget.plan;
+    final books = plan.books;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Add audiobooks'),
+        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context, false)),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton(
+              onPressed: books.isEmpty ? null : () => Navigator.pop(context, true),
+              child: Text(books.length == 1 ? 'Add 1 book' : 'Add ${books.length} books'),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          for (final c in plan.clusters) _ClusterCard(cluster: c, onChanged: () => setState(() {})),
+          if (plan.singles.isNotEmpty) ...[
+            _Header(plan.clusters.isEmpty ? 'Books' : 'Other books'),
+            for (final f in plan.singles)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.headphones_outlined),
+                title: Text(cleanTitle(f.metadata.bookTitle ?? f.baseName)),
+                subtitle: Text([f.metadata.artist, formatDuration(f.duration)].nonNulls.join(' · ')),
+              ),
+          ],
+          if (plan.skipped.isNotEmpty) ...[
+            _Header('Can\'t be added'),
+            for (final s in plan.skipped)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.block, color: theme.colorScheme.error),
+                title: Text(p.basename(s.path)),
+                subtitle: Text(_skipText(s)),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _skipText(SkippedFile s) => switch (s.reason) {
+        SkipReason.audible => 'Audible files are encrypted. Convert it to M4B first (for example with OpenAudible).',
+        SkipReason.unsupportedFormat => '${s.detail ?? 'This'} files aren\'t supported yet. Cassette plays M4B, M4A and MP3.',
+        SkipReason.unreadable => 'Couldn\'t read this file${s.detail == null ? '' : ': ${s.detail}'}.',
+        SkipReason.duplicate => 'Already in your library.',
+      };
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+}
+
+class _ClusterCard extends StatelessWidget {
+  const _ClusterCard({required this.cluster, required this.onChanged});
+  final FileCluster cluster;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = cluster;
+    final theme = Theme.of(context);
+    final asBook = ProposedBook(files: c.files, title: c.title);
+    final titles = asBook.fileTitles;
+    final total = c.files.fold(Duration.zero, (sum, f) => sum + f.duration);
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(c.title, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(
+              '${c.files.length} files in "${p.basename(c.folder)}" · ${formatDuration(total)}\n'
+              '${c.sameAlbum ? 'They share an album tag.' : 'Their names match.'} Are they one book?',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('One book'), icon: Icon(Icons.menu_book_outlined)),
+                ButtonSegment(value: false, label: Text('Separate books'), icon: Icon(Icons.library_books_outlined)),
+              ],
+              selected: {c.asOneBook},
+              onSelectionChanged: (v) {
+                c.asOneBook = v.single;
+                onChanged();
+              },
+            ),
+            const SizedBox(height: 8),
+            Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(c.asOneBook ? 'Chapters, in this order' : 'Books', style: theme.textTheme.bodyMedium),
+                children: [
+                  for (final (i, f) in c.files.indexed)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Text('${i + 1}', style: theme.textTheme.bodySmall),
+                      title: Text(c.asOneBook ? titles[i] : cleanTitle(f.metadata.bookTitle ?? f.baseName)),
+                      subtitle: Text('${f.fileName} · ${formatDuration(f.duration)}'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

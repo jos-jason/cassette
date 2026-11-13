@@ -1,11 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/database.dart';
+import 'data/file_store.dart';
 import 'data/library_repository.dart';
 import 'data/settings.dart';
 import 'domain/collections.dart';
 import 'domain/models.dart';
 import 'domain/sorting.dart';
+import 'library/importer.dart';
 import 'playback/audio_handler.dart';
 import 'sync/engine/clock.dart';
 
@@ -15,6 +19,37 @@ final settingsProvider = Provider<Settings>((ref) => throw UnimplementedError('o
 /// Created in `main` (audio_service must start before the UI).
 final audioHandlerProvider =
     Provider<CassetteAudioHandler>((ref) => throw UnimplementedError('override in main'));
+
+/// The app's audio and art folders, rooted in Application Support (made
+/// in `main`, since finding the folder is asynchronous).
+final fileStoreProvider = Provider<FileStore>((ref) => throw UnimplementedError('override in main'));
+
+final importerProvider = Provider<Importer>(
+  (ref) => Importer(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
+);
+
+/// Each book's pictures, by book id.
+final artProvider = StreamProvider<Map<String, List<BookArt>>>(
+  (ref) => ref.watch(libraryRepositoryProvider).watchArt(),
+);
+
+/// The picture to show for a book: a user-chosen cover over the one found
+/// at import.
+final coverFileProvider = Provider.family<File?, String>((ref, bookId) {
+  final art = ref.watch(artProvider).value?[bookId] ?? const [];
+  for (final kind in [ArtKind.cover, ArtKind.embedded]) {
+    for (final a in art) {
+      if (a.kind == kind && a.localPath != null) return ref.watch(fileStoreProvider).artFile(a.localPath!);
+    }
+  }
+  return null;
+});
+
+/// Removes a book from the library and deletes its copied audio.
+Future<void> removeBook(WidgetRef ref, String bookId) async {
+  await ref.read(libraryRepositoryProvider).deleteBook(bookId);
+  await ref.read(fileStoreProvider).deleteBookAudio(bookId);
+}
 
 final databaseProvider = Provider<CassetteDatabase>((ref) {
   final db = CassetteDatabase();

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:path_provider/path_provider.dart';
+
+import 'data/file_store.dart';
 import 'data/settings.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
@@ -12,12 +15,14 @@ import 'ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.load();
+  final store = FileStore(await getApplicationSupportDirectory());
   final audio = await CassetteAudioHandler.init(
     skipInterval: Duration(seconds: settings.skipSeconds),
   );
   runApp(ProviderScope(
     overrides: [
       settingsProvider.overrideWithValue(settings),
+      fileStoreProvider.overrideWithValue(store),
       audioHandlerProvider.overrideWithValue(audio),
     ],
     child: const CassetteApp(),

@@ -1141,6 +1141,16 @@ class $BookFilesTable extends BookFiles
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _localPathMeta = const VerificationMeta(
     'localPath',
   );
@@ -1176,6 +1186,7 @@ class $BookFilesTable extends BookFiles
     durationMs,
     sha256,
     fileName,
+    title,
     localPath,
     storageMode,
   ];
@@ -1262,6 +1273,12 @@ class $BookFilesTable extends BookFiles
     } else if (isInserting) {
       context.missing(_fileNameMeta);
     }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
     if (data.containsKey('local_path')) {
       context.handle(
         _localPathMeta,
@@ -1326,6 +1343,10 @@ class $BookFilesTable extends BookFiles
         DriftSqlType.string,
         data['${effectivePrefix}file_name'],
       )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
       localPath: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}local_path'],
@@ -1365,6 +1386,9 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
   /// Original file name, for display and export.
   final String fileName;
 
+  /// The file's title tag: the chapter name in a multi-file book.
+  final String title;
+
   /// Where the file is on this device: a path inside the managed library
   /// folder, or the user's own path when linked (D1). Not synced.
   final String? localPath;
@@ -1382,6 +1406,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     required this.durationMs,
     this.sha256,
     required this.fileName,
+    required this.title,
     this.localPath,
     required this.storageMode,
   });
@@ -1400,6 +1425,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       map['sha256'] = Variable<String>(sha256);
     }
     map['file_name'] = Variable<String>(fileName);
+    map['title'] = Variable<String>(title);
     if (!nullToAbsent || localPath != null) {
       map['local_path'] = Variable<String>(localPath);
     }
@@ -1421,6 +1447,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           ? const Value.absent()
           : Value(sha256),
       fileName: Value(fileName),
+      title: Value(title),
       localPath: localPath == null && nullToAbsent
           ? const Value.absent()
           : Value(localPath),
@@ -1444,6 +1471,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       durationMs: serializer.fromJson<int>(json['durationMs']),
       sha256: serializer.fromJson<String?>(json['sha256']),
       fileName: serializer.fromJson<String>(json['fileName']),
+      title: serializer.fromJson<String>(json['title']),
       localPath: serializer.fromJson<String?>(json['localPath']),
       storageMode: serializer.fromJson<String>(json['storageMode']),
     );
@@ -1462,6 +1490,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
       'durationMs': serializer.toJson<int>(durationMs),
       'sha256': serializer.toJson<String?>(sha256),
       'fileName': serializer.toJson<String>(fileName),
+      'title': serializer.toJson<String>(title),
       'localPath': serializer.toJson<String?>(localPath),
       'storageMode': serializer.toJson<String>(storageMode),
     };
@@ -1478,6 +1507,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     int? durationMs,
     Value<String?> sha256 = const Value.absent(),
     String? fileName,
+    String? title,
     Value<String?> localPath = const Value.absent(),
     String? storageMode,
   }) => BookFileRow(
@@ -1491,6 +1521,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     durationMs: durationMs ?? this.durationMs,
     sha256: sha256.present ? sha256.value : this.sha256,
     fileName: fileName ?? this.fileName,
+    title: title ?? this.title,
     localPath: localPath.present ? localPath.value : this.localPath,
     storageMode: storageMode ?? this.storageMode,
   );
@@ -1508,6 +1539,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           : this.durationMs,
       sha256: data.sha256.present ? data.sha256.value : this.sha256,
       fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      title: data.title.present ? data.title.value : this.title,
       localPath: data.localPath.present ? data.localPath.value : this.localPath,
       storageMode: data.storageMode.present
           ? data.storageMode.value
@@ -1528,6 +1560,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           ..write('durationMs: $durationMs, ')
           ..write('sha256: $sha256, ')
           ..write('fileName: $fileName, ')
+          ..write('title: $title, ')
           ..write('localPath: $localPath, ')
           ..write('storageMode: $storageMode')
           ..write(')'))
@@ -1546,6 +1579,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
     durationMs,
     sha256,
     fileName,
+    title,
     localPath,
     storageMode,
   );
@@ -1563,6 +1597,7 @@ class BookFileRow extends DataClass implements Insertable<BookFileRow> {
           other.durationMs == this.durationMs &&
           other.sha256 == this.sha256 &&
           other.fileName == this.fileName &&
+          other.title == this.title &&
           other.localPath == this.localPath &&
           other.storageMode == this.storageMode);
 }
@@ -1578,6 +1613,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
   final Value<int> durationMs;
   final Value<String?> sha256;
   final Value<String> fileName;
+  final Value<String> title;
   final Value<String?> localPath;
   final Value<String> storageMode;
   final Value<int> rowid;
@@ -1592,6 +1628,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     this.durationMs = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.fileName = const Value.absent(),
+    this.title = const Value.absent(),
     this.localPath = const Value.absent(),
     this.storageMode = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1607,6 +1644,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     this.durationMs = const Value.absent(),
     this.sha256 = const Value.absent(),
     required String fileName,
+    this.title = const Value.absent(),
     this.localPath = const Value.absent(),
     this.storageMode = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1628,6 +1666,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     Expression<int>? durationMs,
     Expression<String>? sha256,
     Expression<String>? fileName,
+    Expression<String>? title,
     Expression<String>? localPath,
     Expression<String>? storageMode,
     Expression<int>? rowid,
@@ -1643,6 +1682,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
       if (durationMs != null) 'duration_ms': durationMs,
       if (sha256 != null) 'sha256': sha256,
       if (fileName != null) 'file_name': fileName,
+      if (title != null) 'title': title,
       if (localPath != null) 'local_path': localPath,
       if (storageMode != null) 'storage_mode': storageMode,
       if (rowid != null) 'rowid': rowid,
@@ -1660,6 +1700,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     Value<int>? durationMs,
     Value<String?>? sha256,
     Value<String>? fileName,
+    Value<String>? title,
     Value<String?>? localPath,
     Value<String>? storageMode,
     Value<int>? rowid,
@@ -1675,6 +1716,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
       durationMs: durationMs ?? this.durationMs,
       sha256: sha256 ?? this.sha256,
       fileName: fileName ?? this.fileName,
+      title: title ?? this.title,
       localPath: localPath ?? this.localPath,
       storageMode: storageMode ?? this.storageMode,
       rowid: rowid ?? this.rowid,
@@ -1714,6 +1756,9 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
     if (fileName.present) {
       map['file_name'] = Variable<String>(fileName.value);
     }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
     if (localPath.present) {
       map['local_path'] = Variable<String>(localPath.value);
     }
@@ -1739,6 +1784,7 @@ class BookFilesCompanion extends UpdateCompanion<BookFileRow> {
           ..write('durationMs: $durationMs, ')
           ..write('sha256: $sha256, ')
           ..write('fileName: $fileName, ')
+          ..write('title: $title, ')
           ..write('localPath: $localPath, ')
           ..write('storageMode: $storageMode, ')
           ..write('rowid: $rowid')
@@ -5330,6 +5376,7 @@ typedef $$BookFilesTableCreateCompanionBuilder = BookFilesCompanion Function({
   Value<int> durationMs,
   Value<String?> sha256,
   required String fileName,
+  Value<String> title,
   Value<String?> localPath,
   Value<String> storageMode,
   Value<int> rowid,
@@ -5345,6 +5392,7 @@ typedef $$BookFilesTableUpdateCompanionBuilder = BookFilesCompanion Function({
   Value<int> durationMs,
   Value<String?> sha256,
   Value<String> fileName,
+  Value<String> title,
   Value<String?> localPath,
   Value<String> storageMode,
   Value<int> rowid,
@@ -5423,6 +5471,11 @@ class $$BookFilesTableFilterComposer
 
   ColumnFilters<String> get fileName => $composableBuilder(
     column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5514,6 +5567,11 @@ class $$BookFilesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get localPath => $composableBuilder(
     column: $table.localPath,
     builder: (column) => ColumnOrderings(column),
@@ -5586,6 +5644,9 @@ class $$BookFilesTableAnnotationComposer
   GeneratedColumn<String> get fileName =>
       $composableBuilder(column: $table.fileName, builder: (column) => column);
 
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
   GeneratedColumn<String> get localPath =>
       $composableBuilder(column: $table.localPath, builder: (column) => column);
 
@@ -5656,6 +5717,7 @@ class $$BookFilesTableTableManager
                 Value<int> durationMs = const Value.absent(),
                 Value<String?> sha256 = const Value.absent(),
                 Value<String> fileName = const Value.absent(),
+                Value<String> title = const Value.absent(),
                 Value<String?> localPath = const Value.absent(),
                 Value<String> storageMode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5670,6 +5732,7 @@ class $$BookFilesTableTableManager
                 durationMs: durationMs,
                 sha256: sha256,
                 fileName: fileName,
+                title: title,
                 localPath: localPath,
                 storageMode: storageMode,
                 rowid: rowid,
@@ -5686,6 +5749,7 @@ class $$BookFilesTableTableManager
                 Value<int> durationMs = const Value.absent(),
                 Value<String?> sha256 = const Value.absent(),
                 required String fileName,
+                Value<String> title = const Value.absent(),
                 Value<String?> localPath = const Value.absent(),
                 Value<String> storageMode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5700,6 +5764,7 @@ class $$BookFilesTableTableManager
                 durationMs: durationMs,
                 sha256: sha256,
                 fileName: fileName,
+                title: title,
                 localPath: localPath,
                 storageMode: storageMode,
                 rowid: rowid,

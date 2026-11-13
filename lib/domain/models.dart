@@ -202,3 +202,66 @@ class BookGroup {
 
   bool get isAuto => autoGroupType != null;
 }
+
+/// One audio file of a book, in play order. Most books have one; a folder
+/// of tracks imported as one book has several, each a chapter (D3).
+class BookFile {
+  const BookFile({
+    required this.id,
+    required this.bookId,
+    required this.ordinal,
+    required this.fileName,
+    this.title = '',
+    required this.sizeBytes,
+    this.duration = Duration.zero,
+    this.sha256,
+    this.localPath,
+    this.storageMode = StorageMode.managed,
+  });
+
+  final String id;
+  final String bookId;
+  final int ordinal;
+
+  /// Original file name, for display and export.
+  final String fileName;
+
+  /// The file's own title tag; the chapter name in a multi-file book.
+  final String title;
+  final int sizeBytes;
+  final Duration duration;
+
+  /// Full-file SHA-256, filled in later for sync.
+  final String? sha256;
+
+  /// Where the file is on this device, or null when it's only on the sync
+  /// server. Managed files: relative to the library folder (app container
+  /// paths change on iOS updates). Linked files: absolute.
+  final String? localPath;
+  final StorageMode storageMode;
+}
+
+/// The kinds of picture a book can have, as in the Swift app.
+enum ArtKind {
+  /// Found in the audio file's tags at import.
+  embedded,
+
+  /// An image file found next to the audio at import, or chosen by the user.
+  cover,
+
+  /// A separate image for the cassette.
+  cassetteCover,
+
+  /// Generated cassette box art (D5, later phase).
+  boxArt,
+}
+
+class BookArt {
+  const BookArt({required this.bookId, required this.kind, required this.sha256, this.localPath});
+  final String bookId;
+  final ArtKind kind;
+  final String sha256;
+
+  /// Path relative to the art folder, when the image is on this device.
+  final String? localPath;
+}

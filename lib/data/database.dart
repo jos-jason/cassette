@@ -57,6 +57,9 @@ class BookFiles extends Table with Syncable {
   /// Original file name, for display and export.
   TextColumn get fileName => text()();
 
+  /// The file's title tag: the chapter name in a multi-file book.
+  TextColumn get title => text().withDefault(const Constant(''))();
+
   /// Where the file is on this device: a path inside the managed library
   /// folder, or the user's own path when linked (D1). Not synced.
   TextColumn get localPath => text().nullable()();
@@ -150,10 +153,13 @@ class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          if (from < 2) await m.addColumn(bookFiles, bookFiles.title);
+        },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },

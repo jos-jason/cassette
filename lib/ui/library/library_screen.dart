@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models.dart';
 import '../../domain/sorting.dart';
 import '../../playback/spike/playback_spike_screen.dart';
 import '../../providers.dart';
 import '../cassette/spike/cassette_spike_screen.dart';
+import 'format.dart';
+import 'import_flow.dart';
 
 /// Phase 1 placeholder: lists the library in the chosen sort order.
 /// Importing books arrives in Phase 2.
@@ -20,6 +23,7 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Cassette'),
         actions: [
+          const _AddButton(),
           IconButton(
             tooltip: 'Playback spike',
             icon: const Icon(Icons.science_outlined),
@@ -53,13 +57,7 @@ class LibraryScreen extends ConsumerWidget {
             ? const _EmptyLibrary()
             : ListView.builder(
                 itemCount: books.length,
-                itemBuilder: (_, i) {
-                  final book = books[i];
-                  return ListTile(
-                    title: Text(book.title),
-                    subtitle: Text([book.author, book.series].where((s) => s.isNotEmpty).join(' · ')),
-                  );
-                },
+                itemBuilder: (_, i) => _BookTile(book: books[i]),
               ),
       ),
     );
@@ -80,8 +78,86 @@ class _EmptyLibrary extends StatelessWidget {
           const SizedBox(height: 16),
           Text('Your library is empty', style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
-          Text('Importing audiobooks is coming next.', style: theme.textTheme.bodyMedium),
+          Text('Add M4B, M4A or MP3 audiobooks to get started.', style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 16),
+          const _AddButton(filled: true),
         ],
+      ),
+    );
+  }
+}
+
+class _AddButton extends ConsumerWidget {
+  const _AddButton({this.filled = false});
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => MenuAnchor(
+        menuChildren: [
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.audio_file_outlined),
+            onPressed: () => startImport(context, ref, folder: false),
+            child: const Text('Add files…'),
+          ),
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.folder_open_outlined),
+            onPressed: () => startImport(context, ref, folder: true),
+            child: const Text('Add a folder…'),
+          ),
+        ],
+        builder: (_, menu, _) {
+          void toggle() => menu.isOpen ? menu.close() : menu.open();
+          return filled
+              ? FilledButton.icon(onPressed: toggle, icon: const Icon(Icons.add), label: const Text('Add audiobooks'))
+              : IconButton(onPressed: toggle, icon: const Icon(Icons.add), tooltip: 'Add audiobooks');
+        },
+      );
+}
+
+class _BookTile extends ConsumerWidget {
+  const _BookTile({required this.book});
+  final Book book;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cover = ref.watch(coverFileProvider(book.id));
+    final theme = Theme.of(context);
+    return Dismissible(
+      key: ValueKey(book.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: theme.colorScheme.errorContainer,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        child: Icon(Icons.delete_outline, color: theme.colorScheme.onErrorContainer),
+      ),
+      confirmDismiss: (_) => showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Remove "${book.title}"?'),
+          content: const Text('Its bookmarks and progress go too, and the copy in Cassette\'s library is deleted. '
+              'Your original files aren\'t touched.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+          ],
+        ),
+      ),
+      onDismissed: (_) => removeBook(ref, book.id),
+      child: ListTile(
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox.square(
+            dimension: 48,
+            child: cover == null
+                ? ColoredBox(color: theme.colorScheme.surfaceContainerHighest, child: Icon(Icons.headphones, color: theme.colorScheme.outline))
+                : Image.file(cover, fit: BoxFit.cover, cacheWidth: 144, errorBuilder: (_, _, _) => const SizedBox()),
+          ),
+        ),
+        title: Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text([book.author, if (book.duration > Duration.zero) formatDuration(book.duration)]
+            .where((s) => s.isNotEmpty)
+            .join(' · ')),
       ),
     );
   }
