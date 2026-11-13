@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/sorting.dart';
 import '../../playback/spike/playback_spike_screen.dart';
 import '../../providers.dart';
+import '../cassette/spike/cassette_spike_screen.dart';
 
 /// Phase 1 placeholder: lists the library in the chosen sort order.
 /// Importing books arrives in Phase 2.
@@ -24,6 +25,13 @@ class LibraryScreen extends ConsumerWidget {
             icon: const Icon(Icons.science_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider)),
+            )),
+          ),
+          IconButton(
+            tooltip: 'Cassette spike',
+            icon: const Icon(Icons.album_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const CassetteSpikeScreen(),
             )),
           ),
           PopupMenuButton<BookSortOption>(

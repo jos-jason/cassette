@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'data/settings.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
+import 'ui/cassette/spike/cassette_spike_screen.dart';
 import 'providers.dart';
 import 'ui/library/library_screen.dart';
 import 'ui/theme.dart';
@@ -39,9 +40,11 @@ class CassetteApp extends ConsumerWidget {
         AppAppearance.light => ThemeMode.light,
         AppAppearance.dark => ThemeMode.dark,
       },
-      home: const bool.fromEnvironment('SPIKE_AUTORUN')
-          ? PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider))
-          : const LibraryScreen(),
+      home: const bool.fromEnvironment('CASSETTE_SPIKE_AUTORUN')
+          ? const CassetteSpikeScreen()
+          : const bool.fromEnvironment('SPIKE_AUTORUN')
+              ? PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider))
+              : const LibraryScreen(),
     );
   }
 }
