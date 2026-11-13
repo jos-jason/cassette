@@ -13,6 +13,7 @@ import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
 import 'providers.dart';
 import 'ui/home_screen.dart';
+import 'ui/playback_shortcuts.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -21,27 +22,29 @@ Future<void> main() async {
   final store = FileStore(await getApplicationSupportDirectory());
   await store.libraryDir.create(recursive: true);
   // Copied audiobooks can be gigabytes: keep them out of iCloud backups.
-  unawaited(const NativeFiles().excludeFromBackup(store.libraryDir).catchError((Object e) {
-    debugPrint('Could not exclude the library from backup: $e');
-  }));
-  final audio = await CassetteAudioHandler.init(
-    skipInterval: Duration(seconds: settings.skipSeconds),
+  unawaited(
+    const NativeFiles().excludeFromBackup(store.libraryDir).catchError((Object e) {
+      debugPrint('Could not exclude the library from backup: $e');
+    }),
   );
-  final container = ProviderContainer(overrides: [
-    settingsProvider.overrideWithValue(settings),
-    fileStoreProvider.overrideWithValue(store),
-    audioHandlerProvider.overrideWithValue(audio),
-  ]);
+  final audio = await CassetteAudioHandler.init(skipInterval: Duration(seconds: settings.skipSeconds));
+  final container = ProviderContainer(
+    overrides: [settingsProvider.overrideWithValue(settings), fileStoreProvider.overrideWithValue(store), audioHandlerProvider.overrideWithValue(audio)],
+  );
   // Tidy up pictures no book uses (removed books, replaced covers).
-  unawaited(() async {
-    final used = await container.read(libraryRepositoryProvider).usedArtPaths();
-    final n = await store.deleteUnusedArt(used);
-    if (n > 0) debugPrint('Deleted $n unused pictures');
-  }().catchError((Object e) => debugPrint('Art clean-up failed: $e')));
+  unawaited(
+    () async {
+      final used = await container.read(libraryRepositoryProvider).usedArtPaths();
+      final n = await store.deleteUnusedArt(used);
+      if (n > 0) debugPrint('Deleted $n unused pictures');
+    }().catchError((Object e) => debugPrint('Art clean-up failed: $e')),
+  );
   // The last book comes back paused, so the mini player is there at launch.
-  unawaited(container.read(playbackControllerProvider).restoreLast().catchError((Object e) {
-    debugPrint('Could not reopen the last book: $e');
-  }));
+  unawaited(
+    container.read(playbackControllerProvider).restoreLast().catchError((Object e) {
+      debugPrint('Could not reopen the last book: $e');
+    }),
+  );
   runApp(UncontrolledProviderScope(container: container, child: const CassetteApp()));
 }
 
@@ -61,11 +64,23 @@ class CassetteApp extends ConsumerWidget {
         AppAppearance.light => ThemeMode.light,
         AppAppearance.dark => ThemeMode.dark,
       },
+      builder: (context, child) {
+        final controller = ref.watch(playbackControllerProvider);
+        return PlaybackShortcuts(
+          isActive: () => controller.currentBook != null,
+          togglePlay: controller.togglePlay,
+          skipBackward: controller.skipBackward,
+          skipForward: controller.skipForward,
+          previousChapter: controller.previousChapter,
+          nextChapter: controller.nextChapter,
+          child: child!,
+        );
+      },
       home: const bool.fromEnvironment('CASSETTE_SPIKE_AUTORUN')
           ? const CassetteSpikeScreen()
           : const bool.fromEnvironment('SPIKE_AUTORUN')
-              ? PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider))
-              : const HomeScreen(),
+          ? PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider))
+          : const HomeScreen(),
     );
   }
 }
