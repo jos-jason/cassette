@@ -18,6 +18,8 @@ class MiniPlayerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Hidden beside the docked player (the wide layout) and with nothing loaded.
+    if (PlayerDock.isDocked(context)) return const SizedBox.shrink();
     final loaded = ref.watch(nowPlayingProvider).value;
     if (loaded == null) return const SizedBox.shrink();
     // The library's copy, so edits (a new title) show straight away.
@@ -63,11 +65,7 @@ class MiniPlayerBar extends ConsumerWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Back $skip seconds',
-                icon: Icon(_backIcon(skip)),
-                onPressed: controller.skipBackward,
-              ),
+              IconButton(tooltip: 'Back $skip seconds', icon: Icon(_backIcon(skip)), onPressed: controller.skipBackward),
               StreamBuilder<bool>(
                 stream: handler.playingStream,
                 initialData: handler.playing,
@@ -78,11 +76,7 @@ class MiniPlayerBar extends ConsumerWidget {
                   onPressed: controller.togglePlay,
                 ),
               ),
-              IconButton(
-                tooltip: 'Forward $skip seconds',
-                icon: Icon(_forwardIcon(skip)),
-                onPressed: controller.skipForward,
-              ),
+              IconButton(tooltip: 'Forward $skip seconds', icon: Icon(_forwardIcon(skip)), onPressed: controller.skipForward),
             ],
           ),
         ),
@@ -90,9 +84,18 @@ class MiniPlayerBar extends ConsumerWidget {
     );
   }
 
-  static IconData _backIcon(int s) => switch (s) { 5 => Icons.replay_5, 10 => Icons.replay_10, 30 => Icons.replay_30, _ => Icons.replay };
-  static IconData _forwardIcon(int s) =>
-      switch (s) { 5 => Icons.forward_5, 10 => Icons.forward_10, 30 => Icons.forward_30, _ => Icons.forward };
+  static IconData _backIcon(int s) => switch (s) {
+    5 => Icons.replay_5,
+    10 => Icons.replay_10,
+    30 => Icons.replay_30,
+    _ => Icons.replay,
+  };
+  static IconData _forwardIcon(int s) => switch (s) {
+    5 => Icons.forward_5,
+    10 => Icons.forward_10,
+    30 => Icons.forward_30,
+    _ => Icons.forward,
+  };
 }
 
 class _ProgressLine extends ConsumerWidget {
