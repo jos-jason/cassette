@@ -7,6 +7,7 @@ import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
 import '../collections/add_to_collection.dart';
+import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
 
@@ -48,9 +49,13 @@ class BookTile extends ConsumerWidget {
             .join(' · ')),
         trailing: _BookMenuButton(book: book, collectionId: collectionId),
         onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
+        // As in the Swift app: a tap opens the player on this book, ready
+        // to play; it doesn't start by itself. The book already playing
+        // just keeps playing.
         onTap: () async {
           try {
-            await ref.read(playbackControllerProvider).open(book);
+            await ref.read(playbackControllerProvider).open(book, play: false);
+            if (context.mounted) await openPlayer(context);
           } on BookUnavailableException catch (e) {
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
           }

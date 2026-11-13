@@ -65,6 +65,9 @@ class FakePlayer implements BookPlayer {
   Future<void> rewind() => seek(position - sec(30));
   @override
   Future<void> setSpeed(double v) async => speed = v;
+
+  @override
+  Duration skipInterval = const Duration(seconds: 30);
 }
 
 void main() {
@@ -212,6 +215,44 @@ void main() {
       final book = await addBook('b', [sec(10)]);
       await store.deleteBookAudio('b');
       expect(() => controller.open(book), throwsA(isA<BookUnavailableException>()));
+    });
+
+    test('chapters: one per file for a multi-file book, and next/previous move between them', () async {
+      final book = await addBook('b', [sec(60), sec(60), sec(60)]);
+      await controller.open(book, play: false);
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // chapters load in the background
+      expect(controller.chapters.value.map((c) => c.start), [Duration.zero, sec(60), sec(120)]);
+
+      player.position = sec(70);
+      await controller.nextChapter();
+      expect(player.position, sec(120));
+      await controller.previousChapter();
+      expect(player.position, sec(60), reason: 'chapter 3 has only just started, so previous goes to chapter 2');
+    });
+
+    test('the sleep timer pauses playback, and can be cancelled', () async {
+      final book = await addBook('b', [sec(100)]);
+      await controller.open(book);
+      controller.startSleepTimer(const Duration(milliseconds: 60));
+      expect(controller.sleepAt.value, isNotNull);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(player.playing, isFalse);
+      expect(controller.sleepAt.value, isNull);
+
+      await controller.togglePlay();
+      controller.startSleepTimer(const Duration(milliseconds: 60));
+      controller.cancelSleepTimer();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(player.playing, isTrue);
+    });
+
+    test('speed and skip changes are saved and reach the player', () async {
+      final book = await addBook('b', [sec(100)]);
+      await controller.open(book);
+      await controller.setSpeed(2.5);
+      controller.setSkipSeconds(15);
+      expect((player.speed, settings.playbackSpeed), (2.5, 2.5));
+      expect((player.skipInterval, settings.skipSeconds), (sec(15), 15));
     });
 
     test('restoreLast reopens the last book paused, and forgets a removed one', () async {

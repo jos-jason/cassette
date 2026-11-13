@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
+import 'player_screen.dart';
 
 /// The bar at the bottom of the library while a book is loaded: cover,
 /// title, a thin progress line, and back / play-pause / forward, as in
@@ -12,7 +13,7 @@ import '../../providers.dart';
 class MiniPlayerBar extends ConsumerWidget {
   const MiniPlayerBar({super.key, this.onTap});
 
-  /// Opens the player screen (Phase 3).
+  /// Defaults to opening the player screen.
   final VoidCallback? onTap;
 
   @override
@@ -33,7 +34,7 @@ class MiniPlayerBar extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       elevation: 2,
       child: InkWell(
-        onTap: onTap,
+        onTap: onTap ?? () => openPlayer(context),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
           child: Row(

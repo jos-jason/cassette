@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -6,7 +7,10 @@ import '../data/file_store.dart';
 import '../data/library_repository.dart';
 import '../data/settings.dart';
 import '../domain/models.dart';
+import '../media/chapters/chapters.dart';
 import '../platform/native_files.dart';
+import 'book_chapters.dart';
+import 'book_timeline.dart';
 import 'audio_handler.dart';
 
 /// The book's audio isn't on this device (deleted, or moved for a linked
@@ -58,6 +62,14 @@ class PlaybackController {
   Book? _book;
   Duration? _lastSaved;
 
+  /// The loaded book's chapters, in book time. Empty until read (a few
+  /// milliseconds after opening) and for books without any.
+  final chapters = ValueNotifier<List<Chapter>>(const []);
+
+  /// When the sleep timer will pause playback, or null when it's off.
+  final sleepAt = ValueNotifier<DateTime?>(null);
+  Timer? _sleepTimer;
+
   /// The book in the player, if any.
   Book? get currentBook => _book;
   Stream<Book?> get currentBookStream => _current.stream;
@@ -99,6 +111,8 @@ class PlaybackController {
     _book = book;
     _lastSaved = start;
     _current.add(book);
+    chapters.value = const [];
+    unawaited(_loadChapters(book.id, files, paths.map((f) => f!).toList()));
     settings.lastBookId = book.id;
 
     // Playing a book makes it "recent", as in the Swift app.
@@ -143,6 +157,57 @@ class PlaybackController {
     }
   }
 
+  Future<void> _loadChapters(String bookId, List<BookFile> files, List<File> paths) async {
+    final embedded = <List<Chapter>>[];
+    for (final f in paths) {
+      try {
+        embedded.add(await readChapters(f));
+      } catch (_) {
+        embedded.add(const []); // a broken chapter table isn't fatal
+      }
+    }
+    if (_book?.id != bookId) return; // another book was opened meanwhile
+    chapters.value = bookChapters(
+      timeline: BookTimeline([for (final f in files) f.duration]),
+      fileTitles: [for (final f in files) f.title],
+      embedded: embedded,
+    );
+  }
+
+  Future<void> nextChapter() async {
+    final to = nextChapterStart(chapters.value, handler.position);
+    if (to != null) await handler.seek(to);
+  }
+
+  Future<void> previousChapter() => handler.seek(previousChapterStart(chapters.value, handler.position));
+
+  Future<void> setSpeed(double speed) async {
+    settings.playbackSpeed = speed;
+    await handler.setSpeed(speed);
+  }
+
+  void setSkipSeconds(int seconds) {
+    settings.skipSeconds = seconds;
+    handler.skipInterval = Duration(seconds: seconds);
+  }
+
+  /// Pauses playback after [duration], as the Swift app's sleep timer.
+  void startSleepTimer(Duration duration) {
+    cancelSleepTimer();
+    sleepAt.value = _now().add(duration);
+    _sleepTimer = Timer(duration, () async {
+      sleepAt.value = null;
+      _sleepTimer = null;
+      if (handler.playing) await handler.pause();
+    });
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepAt.value = null;
+  }
+
   Future<void> togglePlay() async {
     if (_book == null) return;
     handler.playing ? await handler.pause() : await handler.play();
@@ -160,6 +225,7 @@ class PlaybackController {
     await handler.stop();
     _book = null;
     _current.add(null);
+    chapters.value = const [];
     settings.lastBookId = null;
   }
 
@@ -187,6 +253,7 @@ class PlaybackController {
 
   Future<void> dispose() async {
     await saveNow();
+    _sleepTimer?.cancel();
     _periodic?.cancel();
     _debounce?.cancel();
     _lifecycle.dispose();

@@ -40,6 +40,17 @@ class Settings {
   double get playbackSpeed => _prefs.getDouble(_speedKey) ?? 1.0;
   set playbackSpeed(double v) => _prefs.setDouble(_speedKey, v);
 
+  /// Cassette style on the player: `classic`, `realistic` or `bold`
+  /// (the Swift app's `cassetteMode` values).
+  String get cassetteStyle => _prefs.getString(_cassetteKey) ?? 'classic';
+  set cassetteStyle(String v) => _prefs.setString(_cassetteKey, v);
+
+  bool get showCoverOnCassette => _prefs.getBool(_coverOnCassetteKey) ?? true;
+  set showCoverOnCassette(bool v) => _prefs.setBool(_coverOnCassetteKey, v);
+
+  bool get showChapterTicker => _prefs.getBool(_tickerKey) ?? true;
+  set showChapterTicker(bool v) => _prefs.setBool(_tickerKey, v);
+
   /// Desktop: leave imported audio where it is instead of copying it (D1).
   bool get linkInPlace => _prefs.getBool(_linkKey) ?? false;
   set linkInPlace(bool v) => _prefs.setBool(_linkKey, v);
@@ -56,4 +67,7 @@ class Settings {
   static const _speedKey = 'playbackSpeed';
   static const _lastBookKey = 'last_book_id';
   static const _linkKey = 'link_in_place';
+  static const _cassetteKey = 'cassetteMode';
+  static const _coverOnCassetteKey = 'showCoverOnCassette';
+  static const _tickerKey = 'showChapterTicker';
 }

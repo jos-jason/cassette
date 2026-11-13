@@ -54,6 +54,9 @@ abstract interface class BookPlayer {
   Future<void> fastForward();
   Future<void> rewind();
   Future<void> setSpeed(double speed);
+
+  /// How far the skip buttons (and headphone next/previous) jump.
+  set skipInterval(Duration interval);
 }
 
 /// The one audio player in the app.
@@ -75,11 +78,15 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   CassetteAudioHandler._(this._player, {required this.skipInterval}) {
     _player.playbackEventStream.listen(_broadcastState, onError: _onPlaybackError);
     _player.speedStream.listen((_) => _broadcastState(_player.playbackEvent));
-    // Follows the player into the next file as the book plays on. While
-    // a seek is under way the player can still report the old file, so
-    // its reports are ignored until the seek is done.
-    _player.currentIndexStream.listen((i) {
-      if (i != null && _seeks == 0) _index = i;
+    // Follows the player into the next file when one ends and the next
+    // begins. Seeks set the file themselves (see [seek]): the player's
+    // own index reports can arrive late and stale after a seek into
+    // another file, so only an auto-advance is trusted.
+    _player.positionDiscontinuityStream.listen((d) {
+      if (d.reason == PositionDiscontinuityReason.autoAdvance && d.event.currentIndex != null) {
+        _index = d.event.currentIndex!;
+        _announcePosition();
+      }
     });
     _player.durationStream.listen((d) {
       final item = mediaItem.value;
@@ -111,15 +118,16 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   }
 
   final AudioPlayer _player;
+  @override
   Duration skipInterval;
   String? _bookId;
   BookTimeline _timeline = BookTimeline(const []);
 
   /// The file playing. Kept here rather than read from the player because
-  /// the player's index lags a seek into another file by a moment, and a
-  /// second skip in that moment would be measured from the wrong file.
+  /// the player's index lags a seek into another file, sometimes by a
+  /// stale report after the seek has finished, and positions would then
+  /// be measured from the wrong file.
   int _index = 0;
-  int _seeks = 0;
 
   /// Errors the player raised, for the UI to show.
   final errors = StreamController<String>.broadcast();
@@ -131,8 +139,29 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   Stream<Object?> get changes => playbackState;
 
   /// Position in the whole book (across files), updated a few times a
-  /// second while listened to.
-  Stream<Duration> get positionStream => _player.positionStream.map(_inBook);
+  /// second while playing, and after every seek or move to the next file.
+  ///
+  /// just_audio's own stream reports the position within the current
+  /// file and drops repeats, so a jump from 0:00 of one file to 0:00 of
+  /// another would never be reported. It's only listened to while
+  /// something (the UI) listens here, so background playback doesn't
+  /// wake up for it.
+  Stream<Duration> get positionStream => _positions.stream.distinct();
+  late final StreamController<Duration> _positions = StreamController<Duration>.broadcast(
+    onListen: () {
+      _positionSub = _player.positionStream.listen((p) => _positions.add(_inBook(p)));
+      _positions.add(position);
+    },
+    onCancel: () {
+      _positionSub?.cancel();
+      _positionSub = null;
+    },
+  );
+  StreamSubscription<Duration>? _positionSub;
+
+  void _announcePosition() {
+    if (_positions.hasListener) _positions.add(position);
+  }
   @override
   Duration get position => _inBook(_player.position);
 
@@ -168,6 +197,7 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
       initialIndex: index,
       initialPosition: offset,
     );
+    _announcePosition();
     return duration;
   }
 
@@ -191,14 +221,13 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   @override
   Future<void> seek(Duration position) async {
     final (index, offset) = _timeline.toFile(position);
-    if (_timeline.fileCount <= 1) return _player.seek(offset);
-    _index = index;
-    _seeks++;
-    try {
+    if (_timeline.fileCount <= 1) {
+      await _player.seek(offset);
+    } else {
+      _index = index;
       await _player.seek(offset, index: index);
-    } finally {
-      _seeks--;
     }
+    _announcePosition();
   }
 
   @override
