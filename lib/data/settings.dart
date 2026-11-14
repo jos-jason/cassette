@@ -63,12 +63,28 @@ class Settings {
   bool get linkInPlace => _prefs.getBool(_linkKey) ?? false;
   set linkInPlace(bool v) => _prefs.setBool(_linkKey, v);
 
+  /// The Swift app's stored names, when moving its settings over.
+  set sortOptionName(String v) => _prefs.setString(_sortKey, v);
+  set appearanceName(String v) {
+    if (AppAppearance.values.asNameMap().containsKey(v)) _prefs.setString(_appearanceKey, v);
+  }
+
+  /// The Swift app's settings were brought over (see `LegacyMigration`).
+  bool get legacySettingsCopied => _prefs.getBool(_legacySettingsKey) ?? false;
+  set legacySettingsCopied(bool v) => _prefs.setBool(_legacySettingsKey, v);
+
+  /// How many times bringing in the Swift app's library has run.
+  int get legacyAttempts => _prefs.getInt(_legacyAttemptsKey) ?? 0;
+  set legacyAttempts(int v) => _prefs.setInt(_legacyAttemptsKey, v);
+
   /// The book loaded in the player, reopened (paused) at launch.
   String? get lastBookId => _prefs.getString(_lastBookKey);
   set lastBookId(String? v) => v == null ? _prefs.remove(_lastBookKey) : _prefs.setString(_lastBookKey, v);
 
   // Key names match the Swift app's UserDefaults keys where one existed.
   static const _deviceIdKey = 'device_id';
+  static const _legacySettingsKey = 'legacy_settings_copied';
+  static const _legacyAttemptsKey = 'legacy_attempts';
   static const _sortKey = 'casset_sort_preference';
   static const _appearanceKey = 'appAppearance';
   static const _skipKey = 'skipDuration';

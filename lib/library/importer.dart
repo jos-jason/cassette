@@ -24,6 +24,10 @@ class ImportReport {
   final imported = <Book>[];
   final skipped = <SkippedFile>[];
   final failed = <(String title, Object error)>[];
+
+  /// Brought in with their details but no audio (moving from the Swift
+  /// app, when a file couldn't be found or didn't fit).
+  final withoutAudio = <Book>[];
 }
 
 /// Adds proposed books to the library (D1): copies their audio into the

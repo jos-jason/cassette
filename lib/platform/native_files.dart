@@ -49,6 +49,26 @@ class NativeFiles {
   Future<List<String>> pickExports() async =>
       (await _channel.invokeListMethod<String>('pickExports')) ?? const [];
 
+  /// iOS, when this app was installed over the Swift app: what it left
+  /// behind (see `LegacyLibrary` in ios/Runner/AppDelegate.swift), or
+  /// null. Opens the old app's files for reading until
+  /// [finishLegacyLibrary].
+  Future<Map<String, Object?>?> legacyLibrary() async {
+    if (!Platform.isIOS) return null;
+    return _channel.invokeMapMethod<String, Object?>('legacyLibrary');
+  }
+
+  /// Copies one of the old app's files (downloading it from iCloud Drive
+  /// if need be; a clone inside the container).
+  Future<void> copyLegacyFile(String from, String to) => _channel.invokeMethod<void>('copyLegacyFile', {'from': from, 'to': to});
+
+  /// Closes the old app's files; with [archive], sets its library aside
+  /// so it isn't brought in again.
+  Future<void> finishLegacyLibrary({required bool archive}) async {
+    if (!Platform.isIOS) return;
+    await _channel.invokeMethod<void>('finishLegacyLibrary', {'archive': archive});
+  }
+
   /// A bookmark for a file the user just picked, or null where bookmarks
   /// aren't needed.
   Future<String?> createBookmark(String path) async {

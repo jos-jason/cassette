@@ -15,6 +15,8 @@ import 'domain/sorting.dart';
 import 'library/casset/casset_export.dart';
 import 'library/casset/casset_import.dart';
 import 'library/importer.dart';
+import 'library/legacy/legacy_library.dart';
+import 'library/legacy/legacy_migration.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
 import 'sync/engine/clock.dart';
@@ -38,6 +40,14 @@ final importerProvider = Provider<Importer>(
 
 final cassetImporterProvider = Provider<CassetImporter>(
   (ref) => CassetImporter(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
+);
+
+/// What the Swift app left behind, when this app was just installed over
+/// it (read in `main`); null otherwise.
+final legacySnapshotProvider = Provider<LegacySnapshot?>((ref) => null);
+
+final legacyMigrationProvider = Provider<LegacyMigration>(
+  (ref) => LegacyMigration(ref.watch(cassetImporterProvider), ref.watch(settingsProvider)),
 );
 
 final cassetExporterProvider = Provider<CassetExporter>(

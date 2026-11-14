@@ -7,18 +7,30 @@ import 'package:path_provider/path_provider.dart';
 
 import 'data/file_store.dart';
 import 'data/settings.dart';
+import 'library/legacy/legacy_library.dart';
+import 'library/legacy/legacy_migration.dart';
 import 'platform/native_files.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
 import 'providers.dart';
 import 'ui/home_screen.dart';
+import 'ui/legacy_gate.dart';
 import 'ui/playback_shortcuts.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.load();
+  // Installed over the Swift app? Its settings come across before anything
+  // reads them; its library is brought in by LegacyGate.
+  LegacySnapshot? legacy;
+  try {
+    legacy = LegacySnapshot.fromChannel(await const NativeFiles().legacyLibrary());
+    if (legacy != null) LegacyMigration.copySettings(settings, legacy);
+  } catch (e) {
+    debugPrint('Could not read the old library: $e');
+  }
   final store = FileStore(await getApplicationSupportDirectory());
   await store.libraryDir.create(recursive: true);
   // Copied audiobooks can be gigabytes: keep them out of iCloud backups.
@@ -29,7 +41,9 @@ Future<void> main() async {
   );
   final audio = await CassetteAudioHandler.init(skipInterval: Duration(seconds: settings.skipSeconds));
   final container = ProviderContainer(
-    overrides: [settingsProvider.overrideWithValue(settings), fileStoreProvider.overrideWithValue(store), audioHandlerProvider.overrideWithValue(audio)],
+    overrides: [settingsProvider.overrideWithValue(settings), fileStoreProvider.overrideWithValue(store), audioHandlerProvider.overrideWithValue(audio),
+      legacySnapshotProvider.overrideWithValue(legacy),
+    ],
   );
   // Tidy up pictures no book uses (removed books, replaced covers).
   unawaited(
@@ -80,7 +94,7 @@ class CassetteApp extends ConsumerWidget {
           ? const CassetteSpikeScreen()
           : const bool.fromEnvironment('SPIKE_AUTORUN')
           ? PlaybackSpikeScreen(handler: ref.read(audioHandlerProvider))
-          : const HomeScreen(),
+          : const LegacyGate(child: HomeScreen()),
     );
   }
 }

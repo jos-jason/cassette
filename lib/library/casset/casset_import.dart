@@ -35,7 +35,11 @@ class CassetImporter {
     return CassetManifest.parse(utf8.decode(bytes, allowMalformed: true));
   }
 
-  Future<ImportReport> run(CassetPackage package, {void Function(ImportProgress)? onProgress}) async {
+  /// With [legacy] (moving from the Swift app on the same device): a
+  /// book whose audio is missing still comes in with its details,
+  /// position and bookmarks, and a book whose ID is already here was
+  /// brought in by an earlier run, so it's skipped.
+  Future<ImportReport> run(CassetPackage package, {void Function(ImportProgress)? onProgress, bool legacy = false}) async {
     final manifest = await readManifest(package);
     final report = ImportReport();
 
@@ -54,16 +58,19 @@ class CassetImporter {
       void progress() => onProgress?.call(ImportProgress(bookIndex: i, bookCount: manifest.books.length, title: b.title, bytesDone: done, bytesTotal: total));
       progress();
       try {
-        if (b.files.any((f) => sizes['${b.key}/${f.name}'] == 0)) {
+        final noAudio = b.files.any((f) => sizes['${b.key}/${f.name}'] == 0);
+        if (noAudio && !legacy) {
           throw const CassetFormatException('Its audio is missing from the export.');
         }
         final (book, duplicate) = await _importOne(package, manifest, b, (bytes) {
           done += bytes;
           progress();
-        });
+        }, noAudio: noAudio, legacy: legacy);
         ids[b.key] = book.id;
         if (duplicate) {
           report.skipped.add(SkippedFile(b.title, SkipReason.duplicate, b.title));
+        } else if (noAudio) {
+          report.withoutAudio.add(book);
         } else {
           report.imported.add(book);
         }
@@ -76,17 +83,27 @@ class CassetImporter {
       progress();
     }
 
-    await _importCollections(manifest.collections, ids);
+    await _importCollections(manifest.collections, ids, keepEmpty: legacy);
     return report;
   }
 
   static String _path(CassetBook b, String name) => 'books/${b.key}/$name';
 
   /// Returns the book, and whether it was already in the library.
-  Future<(Book, bool)> _importOne(CassetPackage package, CassetManifest manifest, CassetBook b, void Function(int) onBytes) async {
+  Future<(Book, bool)> _importOne(
+    CassetPackage package,
+    CassetManifest manifest,
+    CassetBook b,
+    void Function(int) onBytes, {
+    bool noAudio = false,
+    bool legacy = false,
+  }) async {
+    if (legacy) {
+      if (await repo.getBook(b.key.toLowerCase()) case final same?) return (same, true);
+    }
     // Already here? A folder export can be checked before copying.
     final local = [for (final f in b.files) package.localFile(_path(b, f.name))];
-    if (local.every((f) => f != null)) {
+    if (!noAudio && !legacy && local.every((f) => f != null)) {
       final existing = await repo.findByFingerprint(await bookFingerprint(local.cast<File>()));
       if (existing != null) return (existing, true);
     }
@@ -97,6 +114,20 @@ class CassetImporter {
     try {
       final files = <BookFile>[];
       for (final (i, f) in b.files.indexed) {
+        if (noAudio) {
+          files.add(
+            BookFile(
+              id: LibraryRepository.newId(),
+              bookId: bookId,
+              ordinal: i,
+              fileName: f.originalName ?? f.name,
+              title: f.title,
+              sizeBytes: 0,
+              duration: f.duration ?? (b.files.length == 1 ? b.duration : Duration.zero),
+            ),
+          );
+          continue;
+        }
         final name = f.originalName ?? (b.files.length == 1 ? '${_safeTitle(b.title)}${p.extension(f.name)}' : f.name);
         final relative = await store.writeIn(bookId, i, name, (part) => package.extract(_path(b, f.name), part));
         final file = File(p.join(store.libraryDir.path, relative));
@@ -120,10 +151,14 @@ class CassetImporter {
       }
 
       // A zip export can only be checked once it's out.
-      final fingerprint = await bookFingerprint([for (final f in files) store.audioFile(f)!]);
-      if (await repo.findByFingerprint(fingerprint) case final existing?) {
-        await store.deleteBookAudio(bookId);
-        return (existing, true);
+      final fingerprint = noAudio ? null : await bookFingerprint([for (final f in files) store.audioFile(f)!]);
+      // Moving a library over, two books may share audio on purpose; they
+      // stay two books (an earlier run is recognised by ID instead).
+      if (fingerprint != null && !legacy) {
+        if (await repo.findByFingerprint(fingerprint) case final existing?) {
+          await store.deleteBookAudio(bookId);
+          return (existing, true);
+        }
       }
 
       final now = _now();
@@ -181,12 +216,13 @@ class CassetImporter {
 
   /// Adds the books to the export's collections: the same collection if
   /// it's here (by ID, then by name), else a new one.
-  Future<void> _importCollections(List<CassetCollection> collections, Map<String, String> ids) async {
+  /// With [keepEmpty] (moving a library over), empty ones come too.
+  Future<void> _importCollections(List<CassetCollection> collections, Map<String, String> ids, {bool keepEmpty = false}) async {
     if (collections.isEmpty) return;
     final existing = await repo.watchGroups().first;
     for (final c in collections) {
       final members = [for (final k in c.bookKeys) ?ids[k]];
-      if (members.isEmpty || c.name.trim().isEmpty) continue;
+      if ((members.isEmpty && !keepEmpty) || c.name.trim().isEmpty) continue;
       final id = c.id.toLowerCase();
       final match = existing.where((g) => g.id == id).firstOrNull ?? existing.where((g) => g.name == c.name).firstOrNull;
       final groupId = match?.id ?? (_isUuid(id) ? id : LibraryRepository.newId());
