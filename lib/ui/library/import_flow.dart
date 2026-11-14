@@ -5,7 +5,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../domain/models.dart';
+import '../../library/casset/casset_export.dart';
+import '../../library/casset/casset_import.dart';
+import '../../library/casset/casset_manifest.dart';
+import '../../library/casset/casset_package.dart';
 import '../../library/import_plan.dart';
 import '../../library/import_scanner.dart';
 import '../../library/importer.dart';
@@ -37,6 +44,13 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
 /// The import itself, for files and folders picked or dropped on the
 /// window: read them, ask, copy in (or link), and say what happened.
 Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths) async {
+  // Cassette exports go their own way; the rest is audio.
+  final exports = paths.where(CassetPackage.looksLike).toList();
+  if (exports.isNotEmpty) {
+    await importExports(context, ref, exports);
+    paths = paths.where((p) => !exports.contains(p)).toList();
+    if (paths.isEmpty || !context.mounted) return;
+  }
   // 1. Read the files.
   final scanProgress = ValueNotifier<ScanProgress?>(null);
   final scan = await _withProgressDialog(
@@ -95,6 +109,151 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
     ),
   );
   if (context.mounted) _say(context, _summary(report));
+}
+
+/// Pick exports (this app's `.cassette`, or the Swift app's `.casset`)
+/// and add them.
+///
+/// - iOS: a picker of Cassette's own, since the Swift app's `.casset` is a
+///   folder package that the general file picker can't choose.
+/// - Android: any file; its picker only filters by known MIME types.
+/// - Desktop: a Swift `.casset` folder can also be added with "Add a
+///   folder…" or dropped on the window.
+Future<void> pickExportToImport(BuildContext context, WidgetRef ref) async {
+  const native = NativeFiles();
+  final List<String> paths;
+  if (native.picksExports) {
+    paths = await native.pickExports();
+  } else {
+    final picked = await FilePicker.pickFiles(
+      dialogTitle: 'Choose a Cassette export',
+      type: Platform.isAndroid ? FileType.any : FileType.custom,
+      allowedExtensions: Platform.isAndroid ? null : const [CassetExporter.extension, 'casset', 'zip'],
+    );
+    paths = [for (final f in picked) ?f.path];
+  }
+  if (paths.isEmpty || !context.mounted) return;
+  try {
+    await importExports(context, ref, paths);
+  } finally {
+    // Both pickers hand over copies.
+    if (native.picksExports) {
+      for (final path in paths) {
+        unawaited(FileSystemEntity.isDirectory(path).then((dir) => (dir ? Directory(path) : File(path)).delete(recursive: true)).catchError((Object _) => File(path)));
+      }
+    } else {
+      unawaited(FilePicker.clearTemporaryFiles().catchError((Object _) {}));
+    }
+  }
+}
+
+/// Adds the books in `.casset` exports: no questions, since the export
+/// already says what each book is.
+Future<void> importExports(BuildContext context, WidgetRef ref, List<String> paths) async {
+  final total = ImportReport();
+  final unreadable = <String>[];
+  for (final path in paths) {
+    final CassetPackage package;
+    try {
+      package = await CassetPackage.open(path);
+      await CassetImporter.readManifest(package).catchError((Object e) async {
+        await package.close();
+        throw e;
+      });
+    } catch (e) {
+      unreadable.add('"${p.basename(path)}" isn\'t a Cassette export${e is CassetFormatException ? ': ${e.message}' : '.'}');
+      continue;
+    }
+    if (!context.mounted) return;
+    final progress = ValueNotifier<ImportProgress?>(null);
+    try {
+      final report = await _withProgressDialog(
+        context,
+        () => ref.read(cassetImporterProvider).run(package, onProgress: (p) => progress.value = p),
+        ValueListenableBuilder(
+          valueListenable: progress,
+          builder: (_, p, _) => _ProgressBody(
+            title: p == null || p.bookCount == 1 ? 'Adding from ${package.name}…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
+            detail: p == null ? '' : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
+            fraction: p?.fraction,
+          ),
+        ),
+      );
+      total.imported.addAll(report.imported);
+      total.skipped.addAll(report.skipped);
+      total.failed.addAll(report.failed);
+    } finally {
+      await package.close();
+    }
+    if (!context.mounted) return;
+  }
+  if (!context.mounted) return;
+  _say(context, [if (paths.length > unreadable.length) _summary(total), ...unreadable].join(' '));
+}
+
+/// Exports books as a `.casset` zip: saved to a chosen folder on desktop,
+/// or handed to the share sheet (Save to Files, AirDrop…) on phones.
+/// [includeCollections] for the whole library.
+Future<void> exportBooks(BuildContext context, WidgetRef ref, List<Book> books, {bool includeCollections = false, Rect? shareOrigin}) async {
+  if (books.isEmpty) return;
+  final name = CassetExporter.fileName(books, library: includeCollections);
+  final String dest;
+  Directory? temp;
+  if (canLinkInPlace) {
+    final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose where to save "$name"');
+    if (dir == null || !context.mounted) return;
+    dest = _freeName(dir, name);
+  } else {
+    temp = await (await getTemporaryDirectory()).createTemp('export-');
+    dest = p.join(temp.path, name);
+  }
+  if (!context.mounted) return;
+  final progress = ValueNotifier<ExportProgress?>(null);
+  try {
+    final report = await _withProgressDialog(
+      context,
+      () => ref.read(cassetExporterProvider).export(books, dest, includeCollections: includeCollections, onProgress: (p) => progress.value = p),
+      ValueListenableBuilder(
+        valueListenable: progress,
+        builder: (_, p, _) => _ProgressBody(
+          title: books.length == 1 ? 'Exporting "${books.single.title}"…' : 'Exporting ${books.length} books…',
+          detail: p == null ? '' : '${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
+          fraction: p?.fraction,
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    final left = report.missing.isEmpty
+        ? ''
+        : ' Left out ${report.missing.map((b) => '"${b.title}"').join(', ')}: ${report.missing.length == 1 ? 'its' : 'their'} audio isn\'t on this device.';
+    if (temp == null) {
+      _say(context, 'Saved "${p.basename(dest)}".$left');
+    } else {
+      if (left.isNotEmpty) _say(context, left.trim());
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(dest, mimeType: 'application/zip')],
+          subject: p.basenameWithoutExtension(name),
+          sharePositionOrigin: shareOrigin,
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) _say(context, 'Couldn\'t export: $e');
+  } finally {
+    // The share sheet has finished with it by now.
+    if (temp != null) unawaited(temp.delete(recursive: true).catchError((Object _) => temp!));
+  }
+}
+
+/// [name] in [dir], or "name 2.casset" and so on if it's taken.
+String _freeName(String dir, String name) {
+  final base = p.basenameWithoutExtension(name), ext = p.extension(name);
+  var candidate = p.join(dir, name);
+  for (var n = 2; File(candidate).existsSync() || Directory(candidate).existsSync(); n++) {
+    candidate = p.join(dir, '$base $n$ext');
+  }
+  return candidate;
 }
 
 String _summary(ImportReport r) {

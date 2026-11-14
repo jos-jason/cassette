@@ -10,6 +10,7 @@ import '../collections/add_to_collection.dart';
 import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
+import 'import_flow.dart';
 
 /// A book in a list: cover, title, author and length. Tap to play; ⋮ or a
 /// long press for its actions (the Swift app's context menu).
@@ -106,11 +107,12 @@ Future<bool?> confirmRemoveBook(BuildContext context, Book book) => showDialog<b
 Future<void> editBook(BuildContext context, Book book) =>
     Navigator.of(context).push(MaterialPageRoute<bool>(fullscreenDialog: true, builder: (_) => BookEditScreen(book: book)));
 
-enum _Action { edit, addToCollection, removeFromCollection, remove }
+enum _Action { edit, addToCollection, export, removeFromCollection, remove }
 
 List<(_Action, IconData, String)> _actions(String? collectionId) => [
       (_Action.edit, Icons.edit_outlined, 'Edit book info'),
       (_Action.addToCollection, Icons.create_new_folder_outlined, 'Add to collection'),
+      (_Action.export, Icons.archive_outlined, 'Export…'),
       if (collectionId != null) (_Action.removeFromCollection, Icons.playlist_remove, 'Remove from this collection'),
       (_Action.remove, Icons.delete_outline, 'Remove from library'),
     ];
@@ -137,6 +139,9 @@ Future<void> _act(BuildContext context, WidgetRef ref, Book book, _Action? choic
       await editBook(context, book);
     case _Action.addToCollection:
       await showAddToCollection(context, ref, book);
+    case _Action.export:
+      final box = context.findRenderObject() as RenderBox?;
+      await exportBooks(context, ref, [book], shareOrigin: box == null || !box.hasSize ? null : box.localToGlobal(Offset.zero) & box.size);
     case _Action.removeFromCollection:
       await ref.read(libraryRepositoryProvider).removeFromGroup(collectionId!, book.id);
     case _Action.remove:

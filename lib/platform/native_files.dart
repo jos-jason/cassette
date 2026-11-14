@@ -40,6 +40,15 @@ class NativeFiles {
     return await _channel.invokeMethod<bool>('requestMediaAccess') ?? false;
   }
 
+  /// Whether [pickExports] is the way to choose exports here (iOS).
+  bool get picksExports => Platform.isIOS;
+
+  /// iOS: lets the user choose Cassette exports, including the Swift
+  /// app's `.casset` folder packages. Returns paths of copies in the
+  /// app's temporary folder (empty if cancelled); delete them after.
+  Future<List<String>> pickExports() async =>
+      (await _channel.invokeListMethod<String>('pickExports')) ?? const [];
+
   /// A bookmark for a file the user just picked, or null where bookmarks
   /// aren't needed.
   Future<String?> createBookmark(String path) async {

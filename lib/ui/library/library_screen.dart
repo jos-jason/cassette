@@ -48,6 +48,7 @@ class LibraryScreen extends ConsumerWidget {
                 PopupMenuItem(value: option, child: Text(option.displayName)),
             ],
           ),
+          if (books.value?.isNotEmpty ?? false) _LibraryMenu(books: books.value!),
         ],
       ),
       body: books.when(
@@ -59,6 +60,28 @@ class LibraryScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The library's other actions.
+class _LibraryMenu extends ConsumerWidget {
+  const _LibraryMenu({required this.books});
+  final List<Book> books;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => PopupMenuButton<void>(
+        tooltip: 'More',
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            onTap: () {
+              // iPad and macOS anchor the share sheet to the button.
+              final box = context.findRenderObject() as RenderBox?;
+              exportBooks(context, ref, books,
+                  includeCollections: true, shareOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+            },
+            child: const ListTile(leading: Icon(Icons.archive_outlined), title: Text('Export library…')),
+          ),
+        ],
+      );
 }
 
 class _EmptyLibrary extends StatelessWidget {
@@ -100,6 +123,12 @@ class _AddButton extends ConsumerWidget {
             leadingIcon: const Icon(Icons.folder_open_outlined),
             onPressed: () => startImport(context, ref, folder: true),
             child: const Text('Add a folder…'),
+          ),
+          const Divider(),
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.unarchive_outlined),
+            onPressed: () => pickExportToImport(context, ref),
+            child: const Text('Import a Cassette export…'),
           ),
         ],
         builder: (_, menu, _) {

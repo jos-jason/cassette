@@ -282,8 +282,13 @@ class PlaybackController {
     final last = _lastSaved;
     if (last != null && (position - last).abs() < const Duration(milliseconds: 500)) return;
     _lastSaved = position;
-    await repo.saveProgress(Progress(bookId: book.id, position: position, listenedAt: _now()));
+    final save = repo.saveProgress(Progress(bookId: book.id, position: position, listenedAt: _now()));
+    _saving = save;
+    await save;
   }
+
+  /// The latest save, so [dispose] can wait for it.
+  Future<void>? _saving;
 
   void _onPlayingChanged(bool playing) {
     _followChapters();
@@ -298,7 +303,7 @@ class PlaybackController {
   }
 
   Future<void> dispose() async {
-    await saveNow();
+    // Nothing may start another save once this one is under way.
     _sleepTimer?.cancel();
     _chapterTimer?.cancel();
     _periodic?.cancel();
@@ -307,6 +312,8 @@ class PlaybackController {
     for (final s in _subscriptions) {
       await s.cancel();
     }
+    await _saving?.catchError((Object _) {});
+    await saveNow();
     await _current.close();
   }
 }

@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -40,9 +41,64 @@ enum CassetteFiles {
         } catch {
           result(FlutterError(code: "exclude", message: error.localizedDescription, details: nil))
         }
+      case "pickExports":
+        ExportPicker.present(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+}
+
+/// Chooses Cassette exports: this app's `.cassette` zips, plain zips, and
+/// the Swift app's `.casset` folder packages, which file_picker can't
+/// offer (it only asks for types that are plain data). Picks are copied
+/// into the app's temporary folder, so they stay readable.
+final class ExportPicker: NSObject, UIDocumentPickerDelegate {
+  private static var current: ExportPicker?
+  private let result: FlutterResult
+
+  private init(result: @escaping FlutterResult) {
+    self.result = result
+  }
+
+  static func present(result: @escaping FlutterResult) {
+    guard current == nil else {
+      result(FlutterError(code: "busy", message: "A picker is already open", details: nil))
+      return
+    }
+    let types: [UTType] = [
+      UTType(exportedAs: "Babymechanical.cassette.export", conformingTo: .zip),
+      UTType(importedAs: "com.casset.book-export", conformingTo: .package),
+      .zip,
+    ]
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+    picker.allowsMultipleSelection = true
+    let delegate = ExportPicker(result: result)
+    picker.delegate = delegate
+    current = delegate
+    guard let root = UIApplication.shared.connectedScenes
+      .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first
+    else {
+      current = nil
+      result(FlutterError(code: "window", message: "No window to show the picker in", details: nil))
+      return
+    }
+    var top = root
+    while let presented = top.presentedViewController { top = presented }
+    top.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    finish(urls.map(\.path))
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    finish([])
+  }
+
+  private func finish(_ paths: [String]) {
+    result(paths)
+    ExportPicker.current = nil
   }
 }

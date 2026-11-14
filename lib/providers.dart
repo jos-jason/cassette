@@ -12,6 +12,8 @@ import 'data/settings.dart';
 import 'domain/collections.dart';
 import 'domain/models.dart';
 import 'domain/sorting.dart';
+import 'library/casset/casset_export.dart';
+import 'library/casset/casset_import.dart';
 import 'library/importer.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
@@ -32,6 +34,14 @@ final fileStoreProvider = Provider<FileStore>((ref) => throw UnimplementedError(
 
 final importerProvider = Provider<Importer>(
   (ref) => Importer(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
+);
+
+final cassetImporterProvider = Provider<CassetImporter>(
+  (ref) => CassetImporter(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
+);
+
+final cassetExporterProvider = Provider<CassetExporter>(
+  (ref) => CassetExporter(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
 );
 
 /// Each book's pictures, by book id.

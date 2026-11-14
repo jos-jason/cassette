@@ -1,0 +1,39 @@
+{
+  "books" : {
+    "6F1C2A4E-9B7D-4C3E-8A21-5D0F9E7B3C10" : {
+      "audioFileExtension" : "mp3",
+      "author" : "Frank Herbert",
+      "bookNumber" : "1",
+      "bookmarks" : [
+        {
+          "colorName" : "blue",
+          "id" : "CD1B0E24-5FBB-4CEE-BB31-41E2FBF21657",
+          "label" : "Arrakis",
+          "note" : "Spice\nmust flow",
+          "time" : 1.25
+        },
+        {
+          "colorName" : "default",
+          "id" : "1591331D-A437-4731-9F3B-CE1897EC5616",
+          "label" : "",
+          "note" : "",
+          "time" : 2
+        }
+      ],
+      "boxArtPrompt" : "",
+      "customColorHex" : "#C8A165",
+      "duration" : 2.6122448979591835,
+      "genre" : "Science Fiction",
+      "hasArtwork" : true,
+      "hasBoxArt" : false,
+      "hasCassetteCover" : false,
+      "hasCustomCover" : false,
+      "lastPosition" : 1.5,
+      "series" : "Dune",
+      "subtitle" : "Deluxe",
+      "title" : "Dune \/ Part \"One\""
+    }
+  },
+  "exportDate" : "2025-11-10T09:30:00Z",
+  "version" : 2
+}

@@ -36,22 +36,31 @@ class FileStore {
   /// Copies [source] into [bookId]'s folder and returns its relative path.
   /// Writes to a `.part` file first, so a failed copy never leaves a
   /// truncated file that looks complete. [onBytes] reports progress.
-  Future<String> copyIn(String bookId, int ordinal, File source, {void Function(int bytes)? onBytes}) async {
-    final name = '${(ordinal + 1).toString().padLeft(2, '0')} ${_safeName(p.basename(source.path))}';
+  Future<String> copyIn(String bookId, int ordinal, File source, {void Function(int bytes)? onBytes}) =>
+      writeIn(bookId, ordinal, p.basename(source.path), (part) async {
+        final sink = part.openWrite();
+        try {
+          await for (final chunk in source.openRead()) {
+            sink.add(chunk);
+            onBytes?.call(chunk.length);
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
+      });
+
+  /// Like [copyIn], with [write] filling the file (for example from a
+  /// zip). Returns the relative path.
+  Future<String> writeIn(String bookId, int ordinal, String fileName, Future<void> Function(File part) write) async {
+    final name = '${(ordinal + 1).toString().padLeft(2, '0')} ${_safeName(fileName)}';
     final relative = p.join(bookId, name);
     final dest = File(p.join(libraryDir.path, relative));
     await dest.parent.create(recursive: true);
     final part = File('${dest.path}.part');
-    final sink = part.openWrite();
     try {
-      await for (final chunk in source.openRead()) {
-        sink.add(chunk);
-        onBytes?.call(chunk.length);
-      }
-      await sink.flush();
-      await sink.close();
+      await write(part);
     } catch (_) {
-      await sink.close().catchError((Object _) {});
       if (await part.exists()) await part.delete();
       rethrow;
     }
