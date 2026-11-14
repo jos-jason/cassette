@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
 import 'collections/collections_screen.dart';
+import 'library/import_drop.dart';
+import 'library/import_flow.dart';
 import 'library/library_screen.dart';
 import 'player/mini_player_bar.dart';
 import 'player/player_screen.dart';
@@ -44,7 +46,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => MediaQuery.sizeOf(context).width >= wideLayoutMinWidth ? _wide(context) : _narrow();
+  Widget build(BuildContext context) => ImportDropTarget(
+    // Files dropped anywhere on the window are added to the library.
+    onDrop: (paths) => importPaths(context, ref, paths),
+    child: MediaQuery.sizeOf(context).width >= wideLayoutMinWidth ? _wide(context) : _narrow(),
+  );
 
   Widget _narrow() => Scaffold(
     // Each tab keeps its own scroll position.

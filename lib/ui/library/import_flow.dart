@@ -13,8 +13,7 @@ import '../../platform/native_files.dart';
 import '../../providers.dart';
 import 'format.dart';
 
-/// Add files or a folder: pick, read, ask about folders that look like
-/// one book (D3), copy in, then say what happened.
+/// Add files or a folder: pick, then [importPaths].
 Future<void> startImport(BuildContext context, WidgetRef ref, {required bool folder}) async {
   final List<String> paths;
   if (folder) {
@@ -26,15 +25,18 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
     if (dir == null) return;
     paths = [dir];
   } else {
-    final picked = await FilePicker.pickFiles(
-      dialogTitle: 'Choose audiobooks',
-      type: FileType.custom,
-      allowedExtensions: const ['m4b', 'm4a', 'mp3'],
-    );
+    final picked = await FilePicker.pickFiles(dialogTitle: 'Choose audiobooks', type: FileType.custom, allowedExtensions: const ['m4b', 'm4a', 'mp3']);
     paths = [for (final f in picked) ?f.path];
   }
   if (paths.isEmpty || !context.mounted) return;
+  await importPaths(context, ref, paths);
+  // file_picker copies picked files into a cache on iOS and Android.
+  unawaited(FilePicker.clearTemporaryFiles().catchError((Object _) {}));
+}
 
+/// The import itself, for files and folders picked or dropped on the
+/// window: read them, ask, copy in (or link), and say what happened.
+Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths) async {
   // 1. Read the files.
   final scanProgress = ValueNotifier<ScanProgress?>(null);
   final scan = await _withProgressDialog(
@@ -61,10 +63,12 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
   final settings = ref.read(settingsProvider);
   var link = false;
   if (plan.needsReview || canLinkInPlace) {
-    final choice = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      fullscreenDialog: true,
-      builder: (_) => ImportReviewScreen(plan: plan, linkInitially: settings.linkInPlace),
-    ));
+    final choice = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => ImportReviewScreen(plan: plan, linkInitially: settings.linkInPlace),
+      ),
+    );
     if (choice == null || !context.mounted) return;
     link = choice;
     if (canLinkInPlace) settings.linkInPlace = link;
@@ -81,13 +85,15 @@ Future<void> startImport(BuildContext context, WidgetRef ref, {required bool fol
       valueListenable: importProgress,
       builder: (_, p, _) => _ProgressBody(
         title: p == null || p.bookCount == 1 ? 'Adding book…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
-        detail: p == null ? '' : link ? p.title : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
+        detail: p == null
+            ? ''
+            : link
+            ? p.title
+            : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
         fraction: p?.fraction,
       ),
     ),
   );
-  // file_picker copies picked files into a cache on iOS and Android.
-  unawaited(FilePicker.clearTemporaryFiles().catchError((Object _) {}));
   if (context.mounted) _say(context, _summary(report));
 }
 
@@ -100,16 +106,17 @@ String _summary(ImportReport r) {
   return parts.isEmpty ? 'Nothing added.' : parts.join(' ');
 }
 
-void _say(BuildContext context, String message) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+void _say(BuildContext context, String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
 Future<T> _withProgressDialog<T>(BuildContext context, Future<T> Function() work, Widget body) async {
   final nav = Navigator.of(context, rootNavigator: true);
-  unawaited(showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => PopScope(canPop: false, child: AlertDialog(content: body)),
-  ));
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(canPop: false, child: AlertDialog(content: body)),
+    ),
+  );
   try {
     return await work();
   } finally {
@@ -125,16 +132,16 @@ class _ProgressBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 16),
-          LinearProgressIndicator(value: fraction),
-          const SizedBox(height: 8),
-          Text(detail, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 16),
+      LinearProgressIndicator(value: fraction),
+      const SizedBox(height: 8),
+      Text(detail, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+    ],
+  );
 }
 
 /// Linking needs a desktop: phones' file pickers hand over copies, or
@@ -188,10 +195,12 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
               onChanged: (v) => setState(() => link = v),
               secondary: Icon(link ? Icons.link : Icons.content_copy_outlined),
               title: const Text('Leave files where they are'),
-              subtitle: Text(link
-                  ? 'Cassette plays them from their folder and doesn\'t store a second copy. '
-                      'Moving or deleting them there will affect Cassette.'
-                  : 'Cassette copies the audio into its own library, so the originals can be moved or deleted.'),
+              subtitle: Text(
+                link
+                    ? 'Cassette plays them from their folder and doesn\'t store a second copy. '
+                          'Moving or deleting them there will affect Cassette.'
+                    : 'Cassette copies the audio into its own library, so the originals can be moved or deleted.',
+              ),
             ),
           for (final c in plan.clusters) _ClusterCard(cluster: c, onChanged: () => setState(() {})),
           if (plan.singles.isNotEmpty) ...[
@@ -220,11 +229,11 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
   }
 
   static String _skipText(SkippedFile s) => switch (s.reason) {
-        SkipReason.audible => 'Audible files are encrypted. Convert it to M4B first (for example with OpenAudible).',
-        SkipReason.unsupportedFormat => '${s.detail ?? 'This'} files aren\'t supported yet. Cassette plays M4B, M4A and MP3.',
-        SkipReason.unreadable => 'Couldn\'t read this file${s.detail == null ? '' : ': ${s.detail}'}.',
-        SkipReason.duplicate => 'Already in your library.',
-      };
+    SkipReason.audible => 'Audible files are encrypted. Convert it to M4B first (for example with OpenAudible).',
+    SkipReason.unsupportedFormat => '${s.detail ?? 'This'} files aren\'t supported yet. Cassette plays M4B, M4A and MP3.',
+    SkipReason.unreadable => 'Couldn\'t read this file${s.detail == null ? '' : ': ${s.detail}'}.',
+    SkipReason.duplicate => 'Already in your library.',
+  };
 }
 
 class _Header extends StatelessWidget {
@@ -233,9 +242,9 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+  );
 }
 
 class _ClusterCard extends StatelessWidget {
