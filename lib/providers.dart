@@ -17,6 +17,7 @@ import 'library/casset/casset_import.dart';
 import 'library/importer.dart';
 import 'library/legacy/legacy_library.dart';
 import 'library/legacy/legacy_migration.dart';
+import 'library/relink.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
 import 'sync/engine/clock.dart';
@@ -194,6 +195,42 @@ final libraryRepositoryProvider = Provider<LibraryRepository>(
 
 final booksProvider = StreamProvider<List<Book>>(
   (ref) => ref.watch(libraryRepositoryProvider).watchBooks(),
+);
+
+/// Every book's files, by book ID.
+final bookFilesProvider = StreamProvider<Map<String, List<BookFile>>>(
+  (ref) => ref.watch(libraryRepositoryProvider).watchAllBookFiles(),
+);
+
+final audioCheckerProvider = Provider<AudioChecker>((ref) => AudioChecker(ref.watch(fileStoreProvider)));
+
+/// IDs of the books whose audio isn't on this device. Checked again when
+/// books or files change, when the app comes back to the front, and when
+/// a book turns out to be missing as it's opened (all by invalidating).
+final missingBooksProvider = FutureProvider<Set<String>>((ref) async {
+  final books = await ref.watch(booksProvider.future);
+  final files = await ref.watch(bookFilesProvider.future);
+  return ref.watch(audioCheckerProvider).missing(books, files);
+});
+
+/// Whether one book's audio is missing (false until checked).
+final isMissingProvider = Provider.family<bool, String>(
+  (ref, bookId) => ref.watch(missingBooksProvider.select((v) => v.value?.contains(bookId) ?? false)),
+);
+
+/// The missing books with their file records, for relinking.
+Future<List<MissingBook>> missingBooks(WidgetRef ref) async {
+  final ids = await ref.read(missingBooksProvider.future);
+  final books = await ref.read(booksProvider.future);
+  final files = await ref.read(bookFilesProvider.future);
+  return [
+    for (final b in books)
+      if (ids.contains(b.id)) MissingBook(b, files[b.id] ?? const []),
+  ];
+}
+
+final relinkerProvider = Provider<Relinker>(
+  (ref) => Relinker(ref.watch(libraryRepositoryProvider), ref.watch(fileStoreProvider)),
 );
 
 class SortOptionNotifier extends Notifier<BookSortOption> {

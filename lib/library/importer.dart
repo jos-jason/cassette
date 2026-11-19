@@ -112,17 +112,7 @@ class Importer {
       await repo.saveBook(book);
       await repo.saveBookFiles(bookId, files);
 
-      // Embedded art first, as in the Swift app; else an image found
-      // next to the files. Both count as found at import, so "remove
-      // custom cover" never removes them.
-      final embedded = proposed.files.map((f) => f.metadata.artwork).nonNulls.firstOrNull;
-      if (embedded != null) {
-        final (hash, path) = await store.saveArt(embedded.bytes);
-        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
-      } else if (proposed.coverPath case final cover?) {
-        final (hash, path) = await store.saveArt(await File(cover).readAsBytes());
-        await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
-      }
+      await saveFoundArt(repo, store, bookId, proposed.files, proposed.coverPath);
       return book;
     } catch (_) {
       await store.deleteBookAudio(bookId);
@@ -130,6 +120,17 @@ class Importer {
       rethrow;
     }
   }
+}
+
+/// Saves the picture found with a book's files: embedded art first, as in
+/// the Swift app; else an image found next to the files. Both count as
+/// found at import, so "remove custom cover" never removes them.
+Future<void> saveFoundArt(LibraryRepository repo, FileStore store, String bookId, List<ScannedFile> files, String? coverPath) async {
+  final embedded = files.map((f) => f.metadata.artwork).nonNulls.firstOrNull;
+  final bytes = embedded?.bytes ?? (coverPath == null ? null : await File(coverPath).readAsBytes());
+  if (bytes == null) return;
+  final (hash, path) = await store.saveArt(bytes);
+  await repo.saveArt(BookArt(bookId: bookId, kind: ArtKind.embedded, sha256: hash, localPath: path));
 }
 
 /// A book's fingerprint: its file's, or for a multi-file book a hash of

@@ -75,6 +75,7 @@ void main() {
       overrides: [
         libraryRepositoryProvider.overrideWithValue(repo),
         fileStoreProvider.overrideWithValue(FileStore(tmp)),
+        missingBooksProvider.overrideWith((ref) async => const <String>{}),
       ],
       child: MaterialApp(home: BookEditScreen(book: book('a').copyWith(genre: 'Audiobooks'))),
     ));

@@ -39,6 +39,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   static const _tabs = [LibraryScreen(), CollectionsScreen()];
 
+  // Files may have been deleted, moved or put back while the app was away.
+  late final _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(missingBooksProvider));
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   void _select(int i) {
     // Choosing the tab you're on goes back to its first page.
     if (i == tab) _tabNavigators[i].currentState?.popUntil((r) => r.isFirst);

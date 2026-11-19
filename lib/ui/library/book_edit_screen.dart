@@ -10,6 +10,7 @@ import '../../domain/models.dart';
 import '../../media/metadata/audio_metadata.dart';
 import '../../providers.dart';
 import '../common/color_picker.dart';
+import 'relink_flow.dart';
 
 /// Genres offered by the Swift app's editor.
 const genreOptions = ['Fantasy', 'Sci-Fi', 'Romance', 'Thriller', 'Non-Fiction', 'Horror', 'Mystery', 'Biography', 'Historical', 'Comedy'];
@@ -169,6 +170,16 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (ref.watch(isMissingProvider(widget.book.id)))
+            Card(
+              color: theme.colorScheme.errorContainer,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(Icons.link_off, color: theme.colorScheme.onErrorContainer),
+                title: Text('No audio on this device', style: TextStyle(color: theme.colorScheme.onErrorContainer)),
+                trailing: TextButton(onPressed: () => findFileFor(context, ref, widget.book), child: const Text('Find the file…')),
+              ),
+            ),
           const _Section('Book info'),
           _Field(controller: title, label: 'Title', error: title.text.trim().isEmpty ? 'A book needs a title' : null),
           _Field(controller: subtitle, label: 'Subtitle'),

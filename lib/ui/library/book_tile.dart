@@ -11,6 +11,7 @@ import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
 import 'import_flow.dart';
+import 'relink_flow.dart';
 
 /// A book in a list: cover, title, author and length. Tap to play; ⋮ or a
 /// long press for its actions (the Swift app's context menu).
@@ -28,6 +29,7 @@ class BookTile extends ConsumerWidget {
     final cover = ref.watch(coverFileProvider(book.id));
     final theme = Theme.of(context);
     final inCollection = collectionId != null;
+    final missing = ref.watch(isMissingProvider(book.id));
     return Dismissible(
       key: ValueKey('${collectionId ?? 'library'}/${book.id}'),
       direction: DismissDirection.endToStart,
@@ -43,22 +45,26 @@ class BookTile extends ConsumerWidget {
           ? ref.read(libraryRepositoryProvider).removeFromGroup(collectionId!, book.id)
           : removeBook(ref, book.id),
       child: ListTile(
-        leading: BookCover(file: cover, size: 48),
-        title: Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text([book.author, if (book.duration > Duration.zero) formatDuration(book.duration)]
-            .where((s) => s.isNotEmpty)
-            .join(' · ')),
+        leading: Opacity(opacity: missing ? 0.4 : 1, child: BookCover(file: cover, size: 48)),
+        title: Text(book.title,
+            maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: theme.colorScheme.onSurfaceVariant) : null),
+        subtitle: Text([
+          if (missing) 'No audio',
+          book.author,
+          if (book.duration > Duration.zero) formatDuration(book.duration),
+        ].where((s) => s.isNotEmpty).join(' · ')),
         trailing: _BookMenuButton(book: book, collectionId: collectionId),
         onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
         // As in the Swift app: a tap opens the player on this book, ready
         // to play; it doesn't start by itself. The book already playing
         // just keeps playing.
         onTap: () async {
+          if (missing) return offerRelink(context, ref, book);
           try {
             await ref.read(playbackControllerProvider).open(book, play: false);
             if (context.mounted) await openPlayer(context);
-          } on BookUnavailableException catch (e) {
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          } on BookUnavailableException {
+            if (context.mounted) await offerRelink(context, ref, book);
           }
         },
       ),
@@ -107,9 +113,10 @@ Future<bool?> confirmRemoveBook(BuildContext context, Book book) => showDialog<b
 Future<void> editBook(BuildContext context, Book book) =>
     Navigator.of(context).push(MaterialPageRoute<bool>(fullscreenDialog: true, builder: (_) => BookEditScreen(book: book)));
 
-enum _Action { edit, addToCollection, export, removeFromCollection, remove }
+enum _Action { findFile, edit, addToCollection, export, removeFromCollection, remove }
 
-List<(_Action, IconData, String)> _actions(String? collectionId) => [
+List<(_Action, IconData, String)> _actions(String? collectionId, {bool missing = false}) => [
+      if (missing) (_Action.findFile, Icons.link, 'Find the file…'),
       (_Action.edit, Icons.edit_outlined, 'Edit book info'),
       (_Action.addToCollection, Icons.create_new_folder_outlined, 'Add to collection'),
       (_Action.export, Icons.archive_outlined, 'Export…'),
@@ -125,7 +132,7 @@ Future<void> showBookMenu(BuildContext context, WidgetRef ref, Book book, {Strin
     builder: (context) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(title: Text(book.title, style: Theme.of(context).textTheme.titleMedium)),
-        for (final (action, icon, label) in _actions(collectionId))
+        for (final (action, icon, label) in _actions(collectionId, missing: ref.read(isMissingProvider(book.id))))
           ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, action)),
       ]),
     ),
@@ -135,6 +142,8 @@ Future<void> showBookMenu(BuildContext context, WidgetRef ref, Book book, {Strin
 
 Future<void> _act(BuildContext context, WidgetRef ref, Book book, _Action? choice, String? collectionId) async {
   switch (choice) {
+    case _Action.findFile:
+      await findFileFor(context, ref, book);
     case _Action.edit:
       await editBook(context, book);
     case _Action.addToCollection:
@@ -162,7 +171,7 @@ class _BookMenuButton extends ConsumerWidget {
         icon: const Icon(Icons.more_vert),
         onSelected: (c) => _act(context, ref, book, c, collectionId),
         itemBuilder: (_) => [
-          for (final (action, icon, label) in _actions(collectionId))
+          for (final (action, icon, label) in _actions(collectionId, missing: ref.read(isMissingProvider(book.id))))
             PopupMenuItem(value: action, child: ListTile(leading: Icon(icon), title: Text(label))),
         ],
       );

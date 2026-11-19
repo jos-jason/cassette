@@ -181,6 +181,21 @@ class LibraryRepository {
     return rows.map(_bookFileFromRow).toList();
   }
 
+  /// Every book's files, in play order, by book ID. Updates whenever a
+  /// file is added, relinked or removed.
+  Stream<Map<String, List<BookFile>>> watchAllBookFiles() {
+    final query = _db.select(_db.bookFiles)
+      ..where((f) => f.deleted.equals(false))
+      ..orderBy([(f) => OrderingTerm.asc(f.bookId), (f) => OrderingTerm.asc(f.ordinal)]);
+    return query.watch().map((rows) {
+      final byBook = <String, List<BookFile>>{};
+      for (final r in rows) {
+        byBook.putIfAbsent(r.bookId, () => []).add(_bookFileFromRow(r));
+      }
+      return byBook;
+    });
+  }
+
   // MARK: Art
 
   Future<void> saveArt(BookArt art) async {

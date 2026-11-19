@@ -9,6 +9,7 @@ import '../cassette/spike/cassette_spike_screen.dart';
 import 'book_tile.dart';
 import 'cassette_spine.dart';
 import 'import_flow.dart';
+import 'relink_flow.dart';
 
 /// The Library tab: every book in the chosen sort order.
 class LibraryScreen extends ConsumerWidget {
@@ -80,6 +81,11 @@ class _LibraryMenu extends ConsumerWidget {
             },
             child: const ListTile(leading: Icon(Icons.archive_outlined), title: Text('Export library…')),
           ),
+          if (ref.read(missingBooksProvider).value?.isNotEmpty ?? false)
+            PopupMenuItem(
+              onTap: () => findMissingAudio(context, ref),
+              child: const ListTile(leading: Icon(Icons.link), title: Text('Find missing audio…')),
+            ),
         ],
       );
 }

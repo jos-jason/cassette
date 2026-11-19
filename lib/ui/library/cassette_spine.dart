@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../cassette/cover_colors.dart';
 import '../player/player_screen.dart';
 import 'book_tile.dart';
+import 'relink_flow.dart';
 
 /// A book as a cassette box seen side-on, as the Swift app's
 /// CassetteSpineView: an outer box with depth lines at the corners, and an
@@ -39,13 +40,15 @@ class CassetteSpine extends ConsumerWidget {
     final boxArt = ref.watch(boxArtFileProvider(book.id));
     final fromCover = book.customColorHex == null ? ref.watch(coverColorsProvider(book.id)).value : null;
     final background = _hex(book.customColorHex) ?? fromCover?.background ?? CoverColors.fallback.background;
+    final missing = ref.watch(isMissingProvider(book.id));
 
     Future<void> open({required bool play}) async {
+      if (missing) return offerRelink(context, ref, book);
       try {
         await ref.read(playbackControllerProvider).open(book, play: play);
         if (!play && context.mounted) await openPlayer(context);
-      } on BookUnavailableException catch (e) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      } on BookUnavailableException {
+        if (context.mounted) await offerRelink(context, ref, book);
       }
     }
 
@@ -85,21 +88,26 @@ class CassetteSpine extends ConsumerWidget {
 
     return Semantics(
       button: true,
-      label: [book.title, if (book.author.isNotEmpty) 'by ${book.author}'].join(', '),
+      label: [book.title, if (book.author.isNotEmpty) 'by ${book.author}', if (missing) 'no audio'].join(', '),
       child: GestureDetector(
         onTap: () => open(play: false),
         onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
-        child: CustomPaint(
-          foregroundPainter: SpineDepthLines(lineColor),
-          child: Container(
-            padding: const EdgeInsets.all(_inset),
-            decoration: BoxDecoration(
-              color: dark ? Colors.black : Colors.white,
-              border: Border.all(color: lineColor.withValues(alpha: 0.6), width: _line),
+        child: Stack(children: [
+          CustomPaint(
+            foregroundPainter: SpineDepthLines(lineColor),
+            child: Container(
+              foregroundDecoration: missing ? BoxDecoration(color: (dark ? Colors.black : Colors.white).withValues(alpha: 0.45)) : null,
+              padding: const EdgeInsets.all(_inset),
+              decoration: BoxDecoration(
+                color: dark ? Colors.black : Colors.white,
+                border: Border.all(color: lineColor.withValues(alpha: 0.6), width: _line),
+              ),
+              child: inner,
             ),
-            child: inner,
           ),
-        ),
+          // Over the dimming, so it stays readable.
+          if (missing) const Positioned(top: _inset + 3, left: _inset + 3, child: _NoAudioMark()),
+        ]),
       ),
     );
   }
@@ -235,4 +243,25 @@ class SpineDepthLines extends CustomPainter {
 
   @override
   bool shouldRepaint(SpineDepthLines old) => old.color != color;
+}
+
+/// On a spine whose book has no audio here.
+class _NoAudioMark extends StatelessWidget {
+  const _NoAudioMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(4)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.link_off, size: 11, color: theme.colorScheme.onErrorContainer),
+          const SizedBox(width: 3),
+          Text('No audio', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: theme.colorScheme.onErrorContainer)),
+        ]),
+      ),
+    );
+  }
 }

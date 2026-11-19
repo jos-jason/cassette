@@ -19,13 +19,14 @@ import '../../library/importer.dart';
 import '../../platform/native_files.dart';
 import '../../providers.dart';
 import 'format.dart';
+import 'relink_flow.dart';
 
 /// Add files or a folder: pick, then [importPaths].
 Future<void> startImport(BuildContext context, WidgetRef ref, {required bool folder}) async {
   final List<String> paths;
   if (folder) {
     if (!await const NativeFiles().requestMediaAccess()) {
-      if (context.mounted) _say(context, 'Cassette needs permission to read audio files to add a folder. You can still add files one by one.');
+      if (context.mounted) showMessage(context, 'Cassette needs permission to read audio files to add a folder. You can still add files one by one.');
       return;
     }
     final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose a folder of audiobooks');
@@ -53,12 +54,12 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
   }
   // 1. Read the files.
   final scanProgress = ValueNotifier<ScanProgress?>(null);
-  final scan = await _withProgressDialog(
+  final scan = await withProgressDialog(
     context,
     () => scanForImport(paths, onProgress: (p) => scanProgress.value = p),
     ValueListenableBuilder(
       valueListenable: scanProgress,
-      builder: (_, p, _) => _ProgressBody(
+      builder: (_, p, _) => ProgressBody(
         title: 'Reading files…',
         detail: p == null ? '' : '${p.done} of ${p.total}  ${p.current}',
         fraction: p == null || p.total == 0 ? null : p.done / p.total,
@@ -68,7 +69,7 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
   if (!context.mounted) return;
   final plan = planImport(scan.files, skipped: scan.skipped);
   if (plan.books.isEmpty && plan.skipped.isEmpty) {
-    _say(context, 'No M4B, M4A or MP3 files there.');
+    showMessage(context, 'No M4B, M4A or MP3 files there.');
     return;
   }
 
@@ -87,17 +88,35 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
     link = choice;
     if (canLinkInPlace) settings.linkInPlace = link;
   }
-  final books = plan.books;
-  if (books.isEmpty) return;
+  final proposed = plan.books;
+  if (proposed.isEmpty) return;
 
-  // 3. Copy in.
+  // 3. Books already in the library without audio get these files.
+  final pairs = await askToRelinkImports(context, ref, proposed);
+  if (pairs == null || !context.mounted) return;
+  var relinked = '';
+  if (pairs.isNotEmpty) {
+    final r = await relinkBooks(context, ref, [for (final e in pairs.entries) (e.value.book, e.key.files, null)], link: link);
+    relinked = [
+      if (r.relinked.isNotEmpty) 'Found the audio for ${r.relinked.length == 1 ? '"${r.relinked.single.title}"' : '${r.relinked.length} books'}.',
+      if (r.failed.isNotEmpty) 'Couldn\'t relink ${r.failed.map((f) => '"${f.$1.title}"').join(', ')}.',
+    ].join(' ');
+    if (!context.mounted) return;
+  }
+  final books = [for (final b in proposed) if (!pairs.containsKey(b)) b];
+  if (books.isEmpty) {
+    showMessage(context, relinked);
+    return;
+  }
+
+  // 4. Copy in.
   final importProgress = ValueNotifier<ImportProgress?>(null);
-  final report = await _withProgressDialog(
+  final report = await withProgressDialog(
     context,
     () => ref.read(importerProvider).run(books, link: link, onProgress: (p) => importProgress.value = p),
     ValueListenableBuilder(
       valueListenable: importProgress,
-      builder: (_, p, _) => _ProgressBody(
+      builder: (_, p, _) => ProgressBody(
         title: p == null || p.bookCount == 1 ? 'Adding book…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
         detail: p == null
             ? ''
@@ -108,7 +127,7 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
       ),
     ),
   );
-  if (context.mounted) _say(context, _summary(report));
+  if (context.mounted) showMessage(context, [relinked, _summary(report)].where((m) => m.isNotEmpty).join(' '));
 }
 
 /// Pick exports (this app's `.cassette`, or the Swift app's `.casset`)
@@ -167,12 +186,12 @@ Future<void> importExports(BuildContext context, WidgetRef ref, List<String> pat
     if (!context.mounted) return;
     final progress = ValueNotifier<ImportProgress?>(null);
     try {
-      final report = await _withProgressDialog(
+      final report = await withProgressDialog(
         context,
         () => ref.read(cassetImporterProvider).run(package, onProgress: (p) => progress.value = p),
         ValueListenableBuilder(
           valueListenable: progress,
-          builder: (_, p, _) => _ProgressBody(
+          builder: (_, p, _) => ProgressBody(
             title: p == null || p.bookCount == 1 ? 'Adding from ${package.name}…' : 'Adding book ${p.bookIndex + 1} of ${p.bookCount}…',
             detail: p == null ? '' : '${p.title}\n${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
             fraction: p?.fraction,
@@ -188,7 +207,7 @@ Future<void> importExports(BuildContext context, WidgetRef ref, List<String> pat
     if (!context.mounted) return;
   }
   if (!context.mounted) return;
-  _say(context, [if (paths.length > unreadable.length) _summary(total), ...unreadable].join(' '));
+  showMessage(context, [if (paths.length > unreadable.length) _summary(total), ...unreadable].join(' '));
 }
 
 /// Exports books as a `.casset` zip: saved to a chosen folder on desktop,
@@ -210,12 +229,12 @@ Future<void> exportBooks(BuildContext context, WidgetRef ref, List<Book> books, 
   if (!context.mounted) return;
   final progress = ValueNotifier<ExportProgress?>(null);
   try {
-    final report = await _withProgressDialog(
+    final report = await withProgressDialog(
       context,
       () => ref.read(cassetExporterProvider).export(books, dest, includeCollections: includeCollections, onProgress: (p) => progress.value = p),
       ValueListenableBuilder(
         valueListenable: progress,
-        builder: (_, p, _) => _ProgressBody(
+        builder: (_, p, _) => ProgressBody(
           title: books.length == 1 ? 'Exporting "${books.single.title}"…' : 'Exporting ${books.length} books…',
           detail: p == null ? '' : '${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}',
           fraction: p?.fraction,
@@ -227,9 +246,9 @@ Future<void> exportBooks(BuildContext context, WidgetRef ref, List<Book> books, 
         ? ''
         : ' Left out ${report.missing.map((b) => '"${b.title}"').join(', ')}: ${report.missing.length == 1 ? 'its' : 'their'} audio isn\'t on this device.';
     if (temp == null) {
-      _say(context, 'Saved "${p.basename(dest)}".$left');
+      showMessage(context, 'Saved "${p.basename(dest)}".$left');
     } else {
-      if (left.isNotEmpty) _say(context, left.trim());
+      if (left.isNotEmpty) showMessage(context, left.trim());
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(dest, mimeType: 'application/zip')],
@@ -239,7 +258,7 @@ Future<void> exportBooks(BuildContext context, WidgetRef ref, List<Book> books, 
       );
     }
   } catch (e) {
-    if (context.mounted) _say(context, 'Couldn\'t export: $e');
+    if (context.mounted) showMessage(context, 'Couldn\'t export: $e');
   } finally {
     // The share sheet has finished with it by now.
     if (temp != null) unawaited(temp.delete(recursive: true).catchError((Object _) => temp!));
@@ -265,9 +284,9 @@ String _summary(ImportReport r) {
   return parts.isEmpty ? 'Nothing added.' : parts.join(' ');
 }
 
-void _say(BuildContext context, String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
-Future<T> _withProgressDialog<T>(BuildContext context, Future<T> Function() work, Widget body) async {
+Future<T> withProgressDialog<T>(BuildContext context, Future<T> Function() work, Widget body) async {
   final nav = Navigator.of(context, rootNavigator: true);
   unawaited(
     showDialog<void>(
@@ -283,8 +302,8 @@ Future<T> _withProgressDialog<T>(BuildContext context, Future<T> Function() work
   }
 }
 
-class _ProgressBody extends StatelessWidget {
-  const _ProgressBody({required this.title, required this.detail, this.fraction});
+class ProgressBody extends StatelessWidget {
+  const ProgressBody({super.key, required this.title, required this.detail, this.fraction});
   final String title;
   final String detail;
   final double? fraction;
