@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_models.dart';
 import '../../sources/abs/abs_providers.dart';
+import '../library/format.dart';
 
 /// The Audiobookshelf servers signed in to: add one, sign in again, or
 /// sign out (which forgets its books on this device, not on the server).
@@ -13,6 +14,7 @@ class ServersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final servers = ref.watch(absServersProvider);
+    final used = ref.watch(absUsedSpaceProvider).value ?? const {};
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Audiobookshelf servers')),
@@ -34,6 +36,7 @@ class ServersScreen extends ConsumerWidget {
                 s.username,
                 if (s.serverVersion.isNotEmpty) 'version ${s.serverVersion}',
                 if (!s.canDownload) 'can\'t download',
+                if ((used[s.id] ?? 0) > 0) '${formatBytes(used[s.id]!)} downloaded',
               ].join(' · ')),
               trailing: PopupMenuButton<String>(
                 tooltip: 'More',
@@ -64,7 +67,7 @@ class ServersScreen extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Sign out of ${s.displayName}?'),
-        content: const Text('Its books disappear from Cassette on this device. Nothing on the server changes, and you can add it again.'),
+        content: const Text('Its books and downloads disappear from Cassette on this device. Nothing on the server changes, and you can add it again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),

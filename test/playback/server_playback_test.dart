@@ -47,8 +47,20 @@ class FakeServer implements ServerPlayback {
     syncs.add((position, listened, close));
   }
 
+  final saved = <(Duration, DateTime)>[];
+  var waitingSent = 0;
+
   @override
-  Future<ServerPlace?> place(Book book) async => serverPlace;
+  Future<void> savePlace(Book book, Duration position, {required DateTime at}) async => saved.add((position, at));
+
+  @override
+  Future<void> sendWaitingPlaces() async => waitingSent++;
+
+  @override
+  Future<ServerPlace?> place(Book book) async {
+    _check();
+    return serverPlace;
+  }
 
   @override
   Future<List<(Duration, String)>> bookmarks(Book book) async => serverBookmarks;
@@ -215,5 +227,52 @@ void main() {
     await controller.deleteBookmark(added);
     await Future<void>.delayed(Duration.zero);
     expect(server.calls, ['add 70 New', 'rename 70 Renamed', 'delete 70']);
+  });
+
+  group('a downloaded server book', () {
+    late Book downloaded;
+    setUp(() async {
+      downloaded = book.copyWith(audioStatus: AudioStatus.local);
+      await repo.saveBook(downloaded);
+      final store = FileStore(Directory(p.join(tmp.path, 'app')));
+      final rel = store.managedPath('b', 0, 'Part 01.m4a');
+      await store.managedFile(rel).create(recursive: true);
+      await store.managedFile(rel).writeAsBytes([1, 2, 3]);
+      await repo.saveBookFiles('b', [BookFile(id: 'f', bookId: 'b', ordinal: 0, fileName: 'Part 01.m4a', sizeBytes: 3, duration: sec(120), localPath: rel)]);
+    });
+
+    test('plays from its file, from the server\'s newer place, and sends its place on pause', () async {
+      server.serverPlace = ServerPlace(sec(50), now);
+      await repo.saveProgress(Progress(bookId: 'b', position: sec(10), listenedAt: now.subtract(const Duration(hours: 1))));
+      await controller.open(downloaded, play: false);
+      final (loaded, start) = player.loads.single;
+      expect(loaded.streams, isNull);
+      expect(loaded.files.single.path, endsWith('01 Part 01.m4a'));
+      expect(start, sec(50));
+      expect(server.opens, 0, reason: 'no session for a download');
+      expect(server.waitingSent, 1);
+
+      await controller.togglePlay();
+      now = now.add(sec(5));
+      player.advance(sec(5));
+      await controller.togglePlay();
+      await Future<void>.delayed(Duration.zero);
+      expect(server.saved.last.$1, sec(55));
+    });
+
+    test('offline, it plays from this device\'s place', () async {
+      server.reachable = false;
+      server.serverPlace = ServerPlace(sec(50), now);
+      await repo.saveProgress(Progress(bookId: 'b', position: sec(10), listenedAt: now.subtract(const Duration(hours: 1))));
+      await controller.open(downloaded, play: false);
+      expect(player.loads.single.$2, sec(10));
+    });
+
+    test('when its files are gone, it streams again', () async {
+      await FileStore(Directory(p.join(tmp.path, 'app'))).deleteBookAudio('b');
+      await controller.open(downloaded, play: false);
+      expect(player.loads.single.$1.streams, isNotNull);
+      expect((await repo.getBook('b'))!.audioStatus, AudioStatus.remoteOnly);
+    });
   });
 }

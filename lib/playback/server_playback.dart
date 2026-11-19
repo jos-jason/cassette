@@ -38,6 +38,15 @@ abstract interface class ServerPlayback {
   /// [close], ends the session.
   Future<void> sync(Book book, ServerListening session, {required Duration position, required Duration listened, bool close = false});
 
+  /// Saves the place without a session (a downloaded book, or a session
+  /// sync that failed). When the server can't be reached it's kept and
+  /// sent by [sendWaitingPlaces]. [at] is when it was listened to.
+  Future<void> savePlace(Book book, Duration position, {required DateTime at});
+
+  /// Sends places kept while the server couldn't be reached, unless the
+  /// server has a newer one (from listening elsewhere since).
+  Future<void> sendWaitingPlaces();
+
   /// The server's place now (to notice listening on another device).
   Future<ServerPlace?> place(Book book);
 

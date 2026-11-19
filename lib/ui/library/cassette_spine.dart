@@ -115,7 +115,7 @@ class CassetteSpine extends ConsumerWidget {
           ),
           // Over the dimming, so it stays readable.
           if (missing) const Positioned(top: _inset + 3, left: _inset + 3, child: _NoAudioMark()),
-          if (book.isFromServer) Positioned(top: _inset + 3, left: _inset + 3, child: _ServerMark(serverId: book.serverId!)),
+          if (book.isFromServer) Positioned(top: _inset + 3, left: _inset + 3, child: _ServerMark(book: book)),
         ]),
       ),
     );
@@ -277,19 +277,31 @@ class _NoAudioMark extends StatelessWidget {
 
 /// On a spine whose book is on an Audiobookshelf server: which one.
 class _ServerMark extends ConsumerWidget {
-  const _ServerMark({required this.serverId});
-  final String serverId;
+  const _ServerMark({required this.book});
+  final Book book;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final name = ref.watch(absServersProvider).where((s) => s.id == serverId).firstOrNull?.displayName ?? 'Server';
+    final server = ref.watch(absServersProvider).where((s) => s.id == book.serverId).firstOrNull?.displayName ?? 'Server';
+    return ValueListenableBuilder(
+      valueListenable: ref.watch(absDownloadsProvider).progress,
+      builder: (context, downloads, _) {
+        final download = downloadLabel(book, downloads[book.id]);
+        final name = download == null ? server : '$server · $download';
+        final icon = book.audioStatus == AudioStatus.local && download == 'Downloaded' ? Icons.download_done : Icons.cloud_outlined;
+        return _mark(theme, name, icon);
+      },
+    );
+  }
+
+  Widget _mark(ThemeData theme, String name, IconData icon) {
     return DecoratedBox(
       decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(4)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.cloud_outlined, size: 11, color: theme.colorScheme.onSecondaryContainer),
+          Icon(icon, size: 11, color: theme.colorScheme.onSecondaryContainer),
           const SizedBox(width: 3),
           Text(name, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: theme.colorScheme.onSecondaryContainer)),
         ]),

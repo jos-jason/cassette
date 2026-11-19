@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../data/file_store.dart';
 import '../../data/library_repository.dart';
 import '../../domain/models.dart';
@@ -8,7 +12,7 @@ import 'abs_models.dart';
 /// [ServerPlayback] for Audiobookshelf: play sessions, their sync, and
 /// bookmarks, through the server's client.
 class AbsServerPlayback implements ServerPlayback {
-  AbsServerPlayback({required this.client, required this.deviceId, this.clientVersion = ''});
+  AbsServerPlayback({required this.client, required this.deviceId, this.clientVersion = '', this.prefs});
 
   /// The signed-in client for a server (by Cassette's server ID).
   final Future<AbsClient> Function(String serverId) client;
@@ -16,6 +20,83 @@ class AbsServerPlayback implements ServerPlayback {
   /// This install's ID, so the server keeps one session per device.
   final String deviceId;
   final String clientVersion;
+
+  /// Where places waiting to be sent are kept (`abs_waiting_places`);
+  /// memory only without it.
+  final SharedPreferences? prefs;
+  static const _waitingKey = 'abs_waiting_places';
+  Map<String, Object?> _memory = {};
+
+  Map<String, Object?> _waiting() {
+    final s = prefs?.getString(_waitingKey);
+    if (s == null) return prefs == null ? _memory : {};
+    try {
+      return Map<String, Object?>.from(jsonDecode(s) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveWaiting(Map<String, Object?> w) async {
+    if (prefs == null) {
+      _memory = w;
+    } else if (w.isEmpty) {
+      await prefs!.remove(_waitingKey);
+    } else {
+      await prefs!.setString(_waitingKey, jsonEncode(w));
+    }
+  }
+
+  /// Places waiting to be sent, by book ID (for tests and Settings).
+  Map<String, Object?> get waiting => _waiting();
+
+  @override
+  Future<void> savePlace(Book book, Duration position, {required DateTime at}) async {
+    try {
+      await (await _clientFor(book)).setPlace(book.serverItemId!, position, duration: book.duration);
+      final w = _waiting();
+      if (w.remove(book.id) != null) await _saveWaiting(w);
+    } catch (_) {
+      final w = _waiting()
+        ..[book.id] = {
+          'serverId': book.serverId,
+          'itemId': book.serverItemId,
+          'positionMs': position.inMilliseconds,
+          'at': at.toUtc().millisecondsSinceEpoch,
+          'durationMs': book.duration.inMilliseconds,
+        };
+      await _saveWaiting(w);
+    }
+  }
+
+  @override
+  Future<void> sendWaitingPlaces() async {
+    final w = _waiting();
+    if (w.isEmpty) return;
+    for (final MapEntry(key: bookId, value: v) in w.entries.toList()) {
+      if (v is! Map) {
+        w.remove(bookId);
+        continue;
+      }
+      try {
+        final c = await client(v['serverId'] as String);
+        final itemId = v['itemId'] as String;
+        final at = DateTime.fromMillisecondsSinceEpoch(v['at'] as int, isUtc: true);
+        final now = await c.progress(itemId);
+        // Listening elsewhere since then wins.
+        if (now == null || !now.updatedAt.isAfter(at)) {
+          await c.setPlace(itemId, Duration(milliseconds: v['positionMs'] as int), duration: Duration(milliseconds: v['durationMs'] as int? ?? 0));
+        }
+        w.remove(bookId);
+      } on AbsException catch (e) {
+        if (e is AbsUnreachableException || e is AbsAuthException) continue; // later
+        w.remove(bookId); // the book's gone from the server, say
+      } catch (_) {
+        continue;
+      }
+    }
+    await _saveWaiting(w);
+  }
 
   Future<AbsClient> _clientFor(Book book) => client(book.serverId!);
 

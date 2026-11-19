@@ -110,14 +110,37 @@ class PlaybackController {
       return;
     }
     await saveNow();
-    if (book.isFromServer) return _openFromServer(book, play: play);
+    // A server book plays from the server unless it's downloaded.
+    if (book.isFromServer && book.audioStatus != AudioStatus.local) return _openFromServer(book, play: play);
     await _closeServerSession();
 
     final files = [for (final f in await repo.getBookFiles(book.id)) await _locate(f)];
     final paths = [for (final f in files) store.audioFile(f)];
-    if (files.isEmpty || paths.any((f) => f == null || !f.existsSync())) throw BookUnavailableException(book.title);
+    if (files.isEmpty || paths.any((f) => f == null || !f.existsSync())) {
+      // A download whose files went: back to streaming.
+      if (book.isFromServer) {
+        final streaming = book.copyWith(audioStatus: AudioStatus.remoteOnly);
+        await repo.saveBook(streaming);
+        return _openFromServer(streaming, play: play);
+      }
+      throw BookUnavailableException(book.title);
+    }
 
-    final progress = await repo.getProgress(book.id);
+    var progress = await repo.getProgress(book.id);
+    // A downloaded server book: the server's place, if it's newer and the
+    // server can be reached.
+    if (book.isFromServer && server != null) {
+      try {
+        await server!.sendWaitingPlaces().timeout(const Duration(seconds: 3));
+        final remote = await server!.place(book).timeout(const Duration(seconds: 3));
+        if (remote != null && (progress == null || remote.savedAt.isAfter(progress.listenedAt))) {
+          progress = Progress(bookId: book.id, position: remote.position, listenedAt: remote.savedAt);
+        }
+        _serverContact = _now();
+      } catch (_) {
+        // Offline: this device's place.
+      }
+    }
     final total = files.fold(Duration.zero, (sum, f) => sum + f.duration);
     var start = progress?.position ?? Duration.zero;
     // A finished book starts again from the top.
@@ -149,8 +172,11 @@ class PlaybackController {
     final touched = book.copyWith(lastInteracted: _now());
     _book = touched;
     await repo.saveBook(touched);
+    serverPlace.value = null;
+    if (book.isFromServer) unawaited(_pullServerBookmarks(book));
 
     if (play) await handler.play();
+    if (book.isFromServer && handler.playing) _onPlayingChanged(true);
   }
 
   /// Streams a book from its server. Starts at the newer of the server's
@@ -160,6 +186,9 @@ class PlaybackController {
     final server = this.server;
     if (server == null) throw BookUnavailableException(book.title);
     await _closeServerSession();
+    try {
+      await server.sendWaitingPlaces();
+    } catch (_) {}
     final session = await server.open(book);
     final local = await repo.getProgress(book.id);
     final remote = session.place;
@@ -220,16 +249,24 @@ class PlaybackController {
   /// Sends the server book's place, and the listening time since last.
   Future<void> _syncServer({bool close = false}) async {
     final book = _book, session = _session;
-    if (book == null || session == null || server == null) return;
+    if (book == null || !book.isFromServer || server == null || handler.currentBookId != book.id) return;
+    final position = handler.position;
+    if (session == null) {
+      // Downloaded: the place goes straight to the account (or waits).
+      _takeListened();
+      await server!.savePlace(book, position, at: _now());
+      return;
+    }
     if (close) _session = null;
     final listened = _takeListened();
     try {
-      await server!.sync(book, session, position: handler.position, listened: listened, close: close);
+      await server!.sync(book, session, position: position, listened: listened, close: close);
       _serverContact = _now();
     } catch (_) {
-      // Unreachable: the place is still saved here, and sent when the
-      // book is next opened (the newer place wins).
+      // Unreachable: the place waits to be sent (the newer place wins),
+      // and the listening time goes with the next sync.
       _listened += listened;
+      await server!.savePlace(book, position, at: _now());
     }
   }
 
@@ -246,7 +283,7 @@ class PlaybackController {
   Future<void> _closeServerSession() async {
     _serverTimer?.cancel();
     _serverTimer = null;
-    if (_session != null) await _syncServer(close: true);
+    if (_book?.isFromServer ?? false) await _syncServer(close: true);
     _playingSince = null;
     serverPlace.value = null;
   }
@@ -256,7 +293,11 @@ class PlaybackController {
   /// while paused, so playback is never yanked away.
   Future<void> checkServerPlace() async {
     final book = _book;
-    if (book == null || _session == null || server == null || handler.playing) return;
+    if (server == null) return;
+    try {
+      await server!.sendWaitingPlaces();
+    } catch (_) {}
+    if (book == null || !book.isFromServer || handler.playing) return;
     try {
       final place = await server!.place(book);
       final contact = _serverContact;
@@ -481,7 +522,7 @@ class PlaybackController {
     _periodic?.cancel();
     _periodic = playing ? Timer.periodic(saveInterval, (_) => saveNow()) : null;
     if (!playing) saveNow();
-    if (_session == null) return;
+    if (!(_book?.isFromServer ?? false)) return;
     // Counts listening time, and keeps the server's place current.
     if (playing) {
       _playingSince ??= _now();

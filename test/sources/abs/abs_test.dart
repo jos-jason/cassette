@@ -34,6 +34,20 @@ class FakeAbs {
   int refreshes = 0;
   final requests = <String>[];
 
+  /// Downloads are refused (the account may not download).
+  bool forbidDownloads = false;
+
+  /// A download is cut off after this many bytes (once), as if the
+  /// connection dropped.
+  int? dropAfter;
+  final ranges = <String?>[];
+
+  /// The account's place in each book: (seconds, last update ms).
+  final places = <String, (double, int)>{};
+
+  /// The bytes of a downloadable file.
+  static List<int> fileBytes(String ino, int size) => List.generate(size, (i) => (i * 7 + ino.hashCode) & 0xFF);
+
   /// The next API request is refused, as if the access token ran out.
   void expireAccess() => access = 'expired-${_n++}';
 
@@ -116,6 +130,43 @@ class FakeAbs {
       if (id == 'book-0') {
         res.headers.contentType = ContentType('image', 'jpeg');
         res.add([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+      } else {
+        res.statusCode = 404;
+      }
+    } else if (RegExp(r'^/api/items/[^/]+/file/[^/]+/download$').hasMatch(path)) {
+      if (forbidDownloads) {
+        res.statusCode = 403;
+      } else {
+        final ino = path.split('/')[5];
+        final f = ((fixture('item_expanded')['media']! as Map)['audioFiles']! as List).cast<Map>().firstWhere((f) => '${f['ino']}' == ino);
+        final bytes = fileBytes(ino, (f['metadata'] as Map)['size'] as int);
+        final range = req.headers.value('range');
+        ranges.add(range);
+        final from = range == null ? 0 : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+        res.statusCode = range == null ? 200 : 206;
+        var body = bytes.sublist(from);
+        if (dropAfter case final n?) {
+          // Says the whole file is coming, sends the first n bytes, hangs up.
+          dropAfter = null;
+          final socket = await res.detachSocket(writeHeaders: false);
+          socket.add(latin1.encode('HTTP/1.1 ${range == null ? '200 OK' : '206 Partial Content'}\r\nContent-Length: ${body.length}\r\n\r\n'));
+          socket.add(body.sublist(0, n));
+          await socket.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          socket.destroy();
+          return;
+        }
+        res.contentLength = body.length;
+        res.add(body);
+      }
+    } else if (RegExp(r'^/api/me/progress/[^/]+$').hasMatch(path)) {
+      final id = path.split('/').last;
+      if (req.method == 'PATCH') {
+        final j = jsonDecode(body) as Map;
+        places[id] = ((j['currentTime'] as num).toDouble(), DateTime.now().millisecondsSinceEpoch);
+        json({});
+      } else if (places[id] case (final t, final at)) {
+        json({'currentTime': t, 'lastUpdate': at, 'isFinished': false});
       } else {
         res.statusCode = 404;
       }

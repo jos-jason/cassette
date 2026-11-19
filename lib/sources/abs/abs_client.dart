@@ -22,6 +22,11 @@ class AbsAuthException extends AbsException {
   const AbsAuthException(super.message);
 }
 
+/// A download was stopped on purpose.
+class AbsDownloadCancelled extends AbsException {
+  const AbsDownloadCancelled() : super('Download stopped.');
+}
+
 /// The server couldn't be reached at all (off, wrong address, no network).
 class AbsUnreachableException extends AbsException {
   const AbsUnreachableException(super.message);
@@ -163,6 +168,14 @@ class AbsClient {
     ];
   }
 
+  /// Whether this account may download books now (the server's owner
+  /// can change it).
+  Future<bool> canDownload() async {
+    final j = await _getJson('/api/me');
+    final permissions = j is Map && j['permissions'] is Map ? j['permissions'] as Map : const {};
+    return permissions['download'] != false;
+  }
+
   /// One page of a library's books, by title.
   Future<({List<AbsBook> books, int total})> page(String libraryId, {int page = 0, int limit = 200}) async {
     final j = await _getJson('/api/libraries/$libraryId/items', {
@@ -273,6 +286,80 @@ class AbsClient {
     final r = await _send((headers) => _http.delete(_join(_base, '/api/me/item/$itemId/bookmark/${_bookmarkSeconds(time)}'), headers: headers));
     if (r.statusCode == 404) return; // already gone
     _check(r);
+  }
+
+  /// Sets this account's place in a book directly (for places made while
+  /// the server couldn't be reached, and for downloaded books).
+  Future<void> setPlace(String itemId, Duration position, {Duration? duration}) => _sendJson(
+      (headers, body) => _http.patch(_join(_base, '/api/me/progress/$itemId'), headers: headers, body: body),
+      {'currentTime': position.inMicroseconds / 1e6, if (duration != null && duration > Duration.zero) 'duration': duration.inMicroseconds / 1e6});
+
+  // MARK: Downloading
+
+  /// A book's audio files, in play order.
+  Future<List<AbsAudioFile>> audioFiles(String itemId) async {
+    final j = await _getJson('/api/items/$itemId', {'expanded': '1'});
+    final media = j is Map && j['media'] is Map ? j['media'] as Map : const {};
+    final files = [
+      if (media['audioFiles'] case final List list)
+        for (final f in list)
+          if (AbsAudioFile.fromJson(f) case final file? when !file.excluded) file,
+    ]..sort((a, b) => a.index.compareTo(b.index));
+    return files;
+  }
+
+  /// Downloads one file into [part], carrying on from what's already in
+  /// it (the server takes range requests), and reports each chunk to
+  /// [onBytes]. [cancelled] is checked between chunks.
+  Future<void> downloadFile(String itemId, String ino, File part, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async {
+    var from = await part.exists() ? await part.length() : 0;
+    Future<http.StreamedResponse> request(String access) {
+      final req = http.Request('GET', _join(_base, '/api/items/$itemId/file/$ino/download'))
+        ..headers['Authorization'] = 'Bearer $access';
+      if (from > 0) req.headers['Range'] = 'bytes=$from-';
+      return _http.send(req).timeout(timeout);
+    }
+
+    http.StreamedResponse r;
+    final before = _tokens;
+    try {
+      r = await request(before.access);
+      if (r.statusCode == 401) {
+        await r.stream.drain<void>();
+        r = await request((await _refresh(before)).access);
+      }
+    } on AbsException {
+      rethrow;
+    } catch (e) {
+      throw _unreachable(server.displayName, e);
+    }
+    if (r.statusCode == 401) throw _signInAgain();
+    if (r.statusCode == 403) throw AbsException('${server.displayName} doesn\'t let ${server.username} download books.');
+    if (r.statusCode == 416) return; // already complete
+    if (r.statusCode != 200 && r.statusCode != 206) throw AbsException('${server.displayName} had a problem (${r.statusCode}).');
+    // A server that ignores the range sends the whole file again.
+    if (r.statusCode == 200 && from > 0) {
+      from = 0;
+      await part.writeAsBytes(const []);
+    }
+    await part.parent.create(recursive: true);
+    final sink = part.openWrite(mode: from > 0 ? FileMode.append : FileMode.write);
+    try {
+      await for (final chunk in r.stream.timeout(timeout)) {
+        if (cancelled?.call() ?? false) throw const AbsDownloadCancelled();
+        sink.add(chunk);
+        onBytes?.call(chunk.length);
+      }
+      await sink.flush();
+    } on AbsDownloadCancelled {
+      rethrow;
+    } on AbsException {
+      rethrow;
+    } catch (e) {
+      throw _unreachable(server.displayName, e);
+    } finally {
+      await sink.close();
+    }
   }
 
   /// Whole seconds, as Audiobookshelf's own apps keep them; the time is

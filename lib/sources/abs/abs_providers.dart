@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../domain/models.dart';
 import '../../providers.dart';
 import 'abs_client.dart';
+import 'abs_downloads.dart';
 import 'abs_models.dart';
 import 'abs_store.dart';
 
@@ -45,6 +46,14 @@ class AbsServersNotifier extends Notifier<List<AbsServer>> {
     return server;
   }
 
+  /// Records what the account may do now, when it changed.
+  Future<void> updatePermission(String serverId, {required bool canDownload}) async {
+    final s = state.where((s) => s.id == serverId).firstOrNull;
+    if (s == null || s.canDownload == canDownload) return;
+    state = [for (final x in state) x.id == serverId ? x.copyWith(canDownload: canDownload) : x];
+    await _list.save(state);
+  }
+
   /// Signs out: tells the server, forgets the tokens and everything
   /// saved from it. Nothing on the server changes.
   Future<void> remove(String serverId) async {
@@ -54,6 +63,15 @@ class AbsServersNotifier extends Notifier<List<AbsServer>> {
     } catch (_) {}
     await ref.read(tokenVaultProvider).delete(serverId);
     await ref.read(absCacheProvider).clear(serverId);
+    // Its books, and their downloads, leave this device.
+    final repo = ref.read(libraryRepositoryProvider);
+    for (final b in await repo.watchBooks().first) {
+      if (b.serverId != serverId) continue;
+      ref.read(absDownloadsProvider).cancel(b.id);
+      await ref.read(playbackControllerProvider).closeIfCurrent(b.id);
+      await repo.deleteBook(b.id);
+      await ref.read(fileStoreProvider).deleteBookAudio(b.id);
+    }
     state = [for (final s in state) if (s.id != serverId) s];
     await _list.save(state);
     if (ref.read(librarySourceProvider)?.serverId == serverId) ref.read(librarySourceProvider.notifier).set(null);
@@ -78,6 +96,24 @@ final absClientProvider = FutureProvider.family<AbsClient, String>(retry: _noRet
   final client = AbsClient(server, tokens, onTokens: (t) => vault.write(serverId, t));
   ref.onDispose(client.close);
   return client;
+});
+
+/// Downloads of server books (slice 3 of Phase 6).
+final absDownloadsProvider = Provider<AbsDownloads>((ref) {
+  final downloads = AbsDownloads(
+    repo: ref.watch(libraryRepositoryProvider),
+    store: ref.watch(fileStoreProvider),
+    client: (serverId) => ref.read(absClientProvider(serverId).future),
+  );
+  ref.onDispose(downloads.progress.dispose);
+  return downloads;
+});
+
+/// Space used by downloads, by server ID.
+final absUsedSpaceProvider = FutureProvider.autoDispose<Map<String, int>>((ref) {
+  ref.watch(booksProvider);
+  ref.watch(bookFilesProvider);
+  return AbsDownloads.usedSpace(ref.watch(libraryRepositoryProvider));
 });
 
 /// Something read from a server: what was saved last time first, then
@@ -117,7 +153,16 @@ final absLibrariesProvider = StreamProvider.family<AbsLoad<List<AbsLibrary>>, St
   client.ignore(); // awaited later; an error then is handled there
   return _savedThenFresh(
     () => cache.libraries(serverId),
-    () async => (await client).libraries(),
+    () async {
+      final c = await client;
+      final libraries = await c.libraries();
+      // Whether downloading is allowed can change on the server.
+      try {
+        final allowed = await c.canDownload();
+        Future.microtask(() => ref.read(absServersProvider.notifier).updatePermission(serverId, canDownload: allowed));
+      } catch (_) {}
+      return libraries;
+    },
     (v) => cache.saveLibraries(serverId, v),
   );
 });

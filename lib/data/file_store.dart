@@ -52,9 +52,15 @@ class FileStore {
 
   /// Like [copyIn], with [write] filling the file (for example from a
   /// zip). Returns the relative path.
+  /// Where file [ordinal] of [bookId] goes in the library folder
+  /// (relative): `<book id>/<NN> <name>`.
+  String managedPath(String bookId, int ordinal, String fileName) =>
+      p.join(bookId, '${(ordinal + 1).toString().padLeft(2, '0')} ${_safeName(fileName)}');
+
+  File managedFile(String relative) => File(p.join(libraryDir.path, relative));
+
   Future<String> writeIn(String bookId, int ordinal, String fileName, Future<void> Function(File part) write) async {
-    final name = '${(ordinal + 1).toString().padLeft(2, '0')} ${_safeName(fileName)}';
-    final relative = p.join(bookId, name);
+    final relative = managedPath(bookId, ordinal, fileName);
     final dest = File(p.join(libraryDir.path, relative));
     await dest.parent.create(recursive: true);
     final part = File('${dest.path}.part');

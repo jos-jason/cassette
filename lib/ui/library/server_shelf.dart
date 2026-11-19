@@ -169,8 +169,20 @@ Future<void> playServerBook(BuildContext context, WidgetRef ref, Book shown, {bo
   }
 }
 
-/// A server book's details, with Play. Downloading comes in the next
-/// slice of Phase 6.
+/// Puts a book shown from a server in the library and downloads it.
+Future<void> downloadFromShelf(BuildContext context, WidgetRef ref, Book shown) async {
+  final (serverId, itemId) = parseServerBookId(shown.id)!;
+  try {
+    final client = await ref.read(absClientProvider(serverId).future);
+    final b = ref.read(absBookIndexProvider)[shown.id] ?? await client.book(itemId);
+    final book = await serverBookInLibrary(ref.read(libraryRepositoryProvider), ref.read(fileStoreProvider), client, serverId, b);
+    if (context.mounted) await downloadServerBook(context, ref, book);
+  } on AbsException catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+  }
+}
+
+/// A server book's details, with Play and Download.
 Future<void> showServerBookSheet(BuildContext context, Book book) {
   final (serverId, itemId) = parseServerBookId(book.id)!;
   return showModalBottomSheet<void>(
@@ -229,9 +241,8 @@ class _ServerBookSheet extends ConsumerWidget {
             ),
           ]),
           const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
+          Wrap(spacing: 12, runSpacing: 8, children: [
+            FilledButton.icon(
               onPressed: () {
                 Navigator.pop(context);
                 playServerBook(parent, ref, book);
@@ -239,14 +250,29 @@ class _ServerBookSheet extends ConsumerWidget {
               icon: const Icon(Icons.play_arrow),
               label: const Text('Play'),
             ),
-          ),
+            OutlinedButton.icon(
+              onPressed: server == null || !server.canDownload
+                  ? null
+                  : () {
+                      Navigator.pop(context);
+                      downloadFromShelf(parent, ref, book);
+                    },
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download'),
+            ),
+          ]),
+          if (server != null && !server.canDownload)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('${server.displayName} doesn\'t let ${server.username} download books, so this one streams.', style: muted),
+            ),
           const SizedBox(height: 20),
           if (full != null && full.description.isNotEmpty)
             Text(_plain(full.description))
           else if (details.isLoading)
             const LinearProgressIndicator(),
           const SizedBox(height: 20),
-          Text('It streams from the server. Downloading to listen offline comes next.',
+          Text('It streams from the server. Download it to listen without a connection.',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),

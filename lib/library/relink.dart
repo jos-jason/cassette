@@ -66,7 +66,8 @@ class AudioChecker {
   /// missing: they stream or download.
   Future<Set<String>> missing(List<Book> books, Map<String, List<BookFile>> files) async => {
         for (final b in books)
-          if (b.audioStatus == AudioStatus.local && !await isAvailable(files[b.id] ?? const [])) b.id,
+          // A server book whose download went streams again instead.
+          if (b.audioStatus == AudioStatus.local && !b.isFromServer && !await isAvailable(files[b.id] ?? const [])) b.id,
       };
 }
 

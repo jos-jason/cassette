@@ -90,6 +90,7 @@ final playbackControllerProvider = Provider<PlaybackController>((ref) {
       client: (serverId) => ref.read(absClientProvider(serverId).future),
       deviceId: ref.watch(settingsProvider).deviceId,
       clientVersion: '2.0.0',
+      prefs: ref.watch(settingsProvider).prefs,
     ),
   );
   ref.onDispose(controller.dispose);

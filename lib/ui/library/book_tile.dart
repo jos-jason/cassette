@@ -7,6 +7,7 @@ import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
 import '../../sources/abs/abs_client.dart';
+import '../../sources/abs/abs_downloads.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../collections/add_to_collection.dart';
 import '../player/player_screen.dart';
@@ -60,12 +61,18 @@ class BookTile extends ConsumerWidget {
         leading: Opacity(opacity: missing ? 0.4 : 1, child: BookCover(file: cover, size: 48)),
         title: Text(book.title,
             maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: theme.colorScheme.onSurfaceVariant) : null),
-        subtitle: Text([
-          if (missing) 'No audio',
-          if (book.isFromServer) ref.watch(absServersProvider).where((s) => s.id == book.serverId).firstOrNull?.displayName ?? 'Server',
-          book.author,
-          if (book.duration > Duration.zero) formatDuration(book.duration),
-        ].where((s) => s.isNotEmpty).join(' · ')),
+        subtitle: ValueListenableBuilder(
+          valueListenable: ref.watch(absDownloadsProvider).progress,
+          builder: (context, downloads, _) => Text([
+            if (missing) 'No audio',
+            if (book.isFromServer) ...[
+              ref.watch(absServersProvider).where((s) => s.id == book.serverId).firstOrNull?.displayName ?? 'Server',
+              ?downloadLabel(book, downloads[book.id]),
+            ],
+            book.author,
+            if (book.duration > Duration.zero) formatDuration(book.duration),
+          ].where((s) => s.isNotEmpty).join(' · ')),
+        ),
         trailing: _BookMenuButton(book: book, collectionId: collectionId),
         onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
         // As in the Swift app: a tap opens the player on this book, ready
@@ -128,10 +135,17 @@ Future<bool?> confirmRemoveBook(BuildContext context, Book book) => showDialog<b
 Future<void> editBook(BuildContext context, Book book) =>
     Navigator.of(context).push(MaterialPageRoute<bool>(fullscreenDialog: true, builder: (_) => BookEditScreen(book: book)));
 
-enum _Action { findFile, edit, addToCollection, export, removeFromCollection, remove }
+enum _Action { findFile, download, stopDownload, removeDownload, edit, addToCollection, export, removeFromCollection, remove }
 
-List<(_Action, IconData, String)> _actions(String? collectionId, {bool missing = false}) => [
+List<(_Action, IconData, String)> _actions(String? collectionId, {bool missing = false, Book? book, bool downloading = false}) => [
       if (missing) (_Action.findFile, Icons.link, 'Find the file…'),
+      if (book != null && book.isFromServer)
+        if (downloading)
+          (_Action.stopDownload, Icons.stop_circle_outlined, 'Stop download')
+        else if (book.audioStatus == AudioStatus.local)
+          (_Action.removeDownload, Icons.cloud_outlined, 'Remove download')
+        else
+          (_Action.download, Icons.download_outlined, 'Download'),
       (_Action.edit, Icons.edit_outlined, 'Edit book info'),
       (_Action.addToCollection, Icons.create_new_folder_outlined, 'Add to collection'),
       (_Action.export, Icons.archive_outlined, 'Export…'),
@@ -147,7 +161,8 @@ Future<void> showBookMenu(BuildContext context, WidgetRef ref, Book book, {Strin
     builder: (context) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(title: Text(book.title, style: Theme.of(context).textTheme.titleMedium)),
-        for (final (action, icon, label) in _actions(collectionId, missing: ref.read(isMissingProvider(book.id))))
+        for (final (action, icon, label)
+            in _actions(collectionId, missing: ref.read(isMissingProvider(book.id)), book: book, downloading: ref.read(absDownloadsProvider).isRunning(book.id)))
           ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, action)),
       ]),
     ),
@@ -159,6 +174,13 @@ Future<void> _act(BuildContext context, WidgetRef ref, Book book, _Action? choic
   switch (choice) {
     case _Action.findFile:
       await findFileFor(context, ref, book);
+    case _Action.download:
+      await downloadServerBook(context, ref, book);
+    case _Action.stopDownload:
+      ref.read(absDownloadsProvider).cancel(book.id);
+    case _Action.removeDownload:
+      await ref.read(playbackControllerProvider).closeIfCurrent(book.id);
+      await ref.read(absDownloadsProvider).remove(book);
     case _Action.edit:
       await editBook(context, book);
     case _Action.addToCollection:
@@ -186,8 +208,35 @@ class _BookMenuButton extends ConsumerWidget {
         icon: const Icon(Icons.more_vert),
         onSelected: (c) => _act(context, ref, book, c, collectionId),
         itemBuilder: (_) => [
-          for (final (action, icon, label) in _actions(collectionId, missing: ref.read(isMissingProvider(book.id))))
+          for (final (action, icon, label)
+              in _actions(collectionId, missing: ref.read(isMissingProvider(book.id)), book: book, downloading: ref.read(absDownloadsProvider).isRunning(book.id)))
             PopupMenuItem(value: action, child: ListTile(leading: Icon(icon), title: Text(label))),
         ],
       );
+}
+
+/// "Downloading 40%", "Downloaded", "Download stopped": a server book's
+/// download, for its list entry and spine. Null while it only streams.
+String? downloadLabel(Book book, DownloadProgress? p) {
+  if (p != null) {
+    if (p.failed) return 'Download stopped';
+    final f = p.fraction;
+    return f == null ? 'Downloading…' : 'Downloading ${(f * 100).floor()}%';
+  }
+  return book.audioStatus == AudioStatus.local ? 'Downloaded' : null;
+}
+
+/// Downloads a server book, saying so if it can't.
+Future<void> downloadServerBook(BuildContext context, WidgetRef ref, Book book) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final downloads = ref.read(absDownloadsProvider);
+  messenger.showSnackBar(SnackBar(content: Text('Downloading "${book.title}"…')));
+  await downloads.download(book);
+  final error = downloads.progress.value[book.id]?.error ?? downloads.lastError[book.id];
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(SnackBar(
+    content: Text(error == null
+        ? '"${book.title}" is downloaded. It plays without a connection.'
+        : 'Couldn\'t download "${book.title}": ${error is AbsException ? error.message : error}'),
+  ));
 }

@@ -37,6 +37,11 @@ void main() {
       settingsProvider.overrideWithValue(settings),
       fileStoreProvider.overrideWithValue(FileStore(tmp)),
       tokenVaultProvider.overrideWithValue(vault),
+      databaseProvider.overrideWith((ref) {
+        final db = CassetteDatabase(NativeDatabase.memory());
+        ref.onDispose(db.close);
+        return db;
+      }),
     ]);
   });
   tearDown(() async {

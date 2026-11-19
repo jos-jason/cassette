@@ -301,3 +301,29 @@ class AbsBookmark {
   static AbsBookmark? fromJson(Object? j) =>
       j is Map && j['time'] is num ? AbsBookmark(time: _seconds(j['time']), title: _str(j['title'])) : null;
 }
+
+/// One of a book's audio files on the server, for downloading.
+class AbsAudioFile {
+  const AbsAudioFile({required this.index, required this.ino, required this.fileName, required this.size, required this.duration, this.excluded = false});
+  final int index;
+
+  /// The server's ID for the file (its inode).
+  final String ino;
+  final String fileName;
+  final int size;
+  final Duration duration;
+  final bool excluded;
+
+  static AbsAudioFile? fromJson(Object? j) {
+    if (j is! Map || j['ino'] == null) return null;
+    final meta = j['metadata'] is Map ? j['metadata'] as Map : const {};
+    return AbsAudioFile(
+      index: (j['index'] as num?)?.toInt() ?? 0,
+      ino: '${j['ino']}',
+      fileName: _str(meta['filename']).isEmpty ? 'audio${_str(meta['ext'])}' : _str(meta['filename']),
+      size: (meta['size'] as num?)?.toInt() ?? 0,
+      duration: _seconds(j['duration']),
+      excluded: j['exclude'] == true,
+    );
+  }
+}
