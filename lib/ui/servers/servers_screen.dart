@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers.dart';
 import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_models.dart';
 import '../../sources/abs/abs_providers.dart';
@@ -57,6 +58,7 @@ class ServersScreen extends ConsumerWidget {
               child: FilledButton.icon(onPressed: () => openSignIn(context), icon: const Icon(Icons.add), label: const Text('Add a server')),
             ),
           ),
+          if (servers.isNotEmpty) const _WifiOnlySwitch(),
         ],
       ),
     );
@@ -203,4 +205,27 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ),
     );
   }
+}
+
+class _WifiOnlySwitch extends ConsumerStatefulWidget {
+  const _WifiOnlySwitch();
+
+  @override
+  ConsumerState<_WifiOnlySwitch> createState() => _WifiOnlySwitchState();
+}
+
+class _WifiOnlySwitchState extends ConsumerState<_WifiOnlySwitch> {
+  late var on = ref.read(settingsProvider).downloadOnWifiOnly;
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+        secondary: const Icon(Icons.wifi),
+        title: const Text('Download on Wi-Fi only'),
+        subtitle: const Text('On mobile data, downloads wait unless you choose Download anyway.'),
+        value: on,
+        onChanged: (v) {
+          ref.read(settingsProvider).downloadOnWifiOnly = v;
+          setState(() => on = v);
+        },
+      );
 }

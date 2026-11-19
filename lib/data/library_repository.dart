@@ -75,6 +75,7 @@ class LibraryRepository {
       audioStatus: Value(book.audioStatus.name),
       serverId: Value(book.serverId),
       serverItemId: Value(book.serverItemId),
+      serverDetails: Value(book.serverDetails),
       updatedAt: stamp,
       updatedBy: _clock.deviceId,
       deleted: const Value(false),
@@ -458,6 +459,7 @@ class LibraryRepository {
         audioStatus: AudioStatus.values.asNameMap()[r.audioStatus] ?? AudioStatus.local,
         serverId: r.serverId,
         serverItemId: r.serverItemId,
+        serverDetails: r.serverDetails,
       );
 
   static BookFile _bookFileFromRow(BookFileRow r) => BookFile(

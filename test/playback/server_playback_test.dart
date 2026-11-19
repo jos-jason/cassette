@@ -197,6 +197,17 @@ void main() {
     expect(player.playing, isTrue);
   });
 
+  test('play from the lock screen after a long pause renews the session too', () async {
+    await controller.open(book, play: false);
+    await player.seek(sec(42));
+    now = now.add(const Duration(hours: 2));
+    await player.play(); // as the lock screen does, not through the controller
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(server.opens, 2);
+    expect(player.loads.last.$2, sec(42));
+    expect(player.playing, isTrue);
+  });
+
   test('a newer place from elsewhere is offered while paused, and taken only when asked', () async {
     await controller.open(book, play: false);
     now = now.add(const Duration(minutes: 5));

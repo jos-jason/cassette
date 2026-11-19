@@ -8,6 +8,7 @@ import '../../domain/models.dart';
 import '../../playback/server_playback.dart';
 import 'abs_client.dart';
 import 'abs_models.dart';
+import 'server_details.dart';
 
 /// [ServerPlayback] for Audiobookshelf: play sessions, their sync, and
 /// bookmarks, through the server's client.
@@ -155,7 +156,11 @@ class AbsServerPlayback implements ServerPlayback {
 Future<Book> serverBookInLibrary(LibraryRepository repo, FileStore store, AbsClient client, String serverId, AbsBook b,
     {DateTime Function()? now}) async {
   final existing = await repo.findServerBook(serverId, b.id);
-  if (existing != null) return existing;
+  if (existing != null) {
+    final updated = followServer(existing, b);
+    if (_changed(existing, updated)) await repo.saveBook(updated);
+    return updated;
+  }
   final at = (now ?? DateTime.now)();
   final book = Book(
     id: LibraryRepository.newId(),
@@ -171,6 +176,7 @@ Future<Book> serverBookInLibrary(LibraryRepository repo, FileStore store, AbsCli
     audioStatus: AudioStatus.remoteOnly,
     serverId: serverId,
     serverItemId: b.id,
+    serverDetails: encodeServerDetails(detailsFromServer(b)),
   );
   await repo.saveBook(book);
   // Its cover, as the picture found with the book.
@@ -185,3 +191,31 @@ Future<Book> serverBookInLibrary(LibraryRepository repo, FileStore store, AbsCli
   }
   return book;
 }
+
+/// Brings the library's copies of [books] (from one server) up to date
+/// with it: unedited details, lengths. Returns how many changed.
+Future<int> followServerBooks(LibraryRepository repo, String serverId, List<AbsBook> books) async {
+  final byItem = {for (final b in books) b.id: b};
+  var changed = 0;
+  for (final book in await repo.watchBooks().first) {
+    if (book.serverId != serverId) continue;
+    final latest = byItem[book.serverItemId];
+    if (latest == null) continue;
+    final updated = followServer(book, latest);
+    if (_changed(book, updated)) {
+      await repo.saveBook(updated);
+      changed++;
+    }
+  }
+  return changed;
+}
+
+bool _changed(Book a, Book b) =>
+    a.serverDetails != b.serverDetails ||
+    a.title != b.title ||
+    a.subtitle != b.subtitle ||
+    a.author != b.author ||
+    a.series != b.series ||
+    a.bookNumber != b.bookNumber ||
+    a.genre != b.genre ||
+    a.duration != b.duration;

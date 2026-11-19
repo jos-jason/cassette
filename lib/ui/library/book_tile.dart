@@ -15,6 +15,7 @@ import 'book_edit_screen.dart';
 import 'format.dart';
 import 'import_flow.dart';
 import 'relink_flow.dart';
+import '../servers/server_errors.dart';
 import 'server_shelf.dart';
 
 /// A book in a list: cover, title, author and length. Tap to play; ⋮ or a
@@ -78,19 +79,26 @@ class BookTile extends ConsumerWidget {
         // As in the Swift app: a tap opens the player on this book, ready
         // to play; it doesn't start by itself. The book already playing
         // just keeps playing.
-        onTap: () async {
-          if (missing) return offerRelink(context, ref, book);
-          try {
-            await ref.read(playbackControllerProvider).open(book, play: false);
-            if (context.mounted) await openPlayer(context);
-          } on BookUnavailableException {
-            if (context.mounted) await offerRelink(context, ref, book);
-          } on AbsException catch (e) {
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-          }
-        },
+        onTap: () => _open(context, ref, missing: missing),
       ),
     );
+  }
+}
+
+extension on BookTile {
+  Future<void> _open(BuildContext context, WidgetRef ref, {required bool missing}) async {
+    if (missing) return offerRelink(context, ref, book);
+    try {
+      await ref.read(playbackControllerProvider).open(book, play: false);
+      if (context.mounted) await openPlayer(context);
+    } on BookUnavailableException {
+      if (context.mounted) await offerRelink(context, ref, book);
+    } on AbsException catch (e) {
+      if (context.mounted) {
+        showServerError(context, ref, e,
+            serverId: book.serverId, doing: 'Couldn\'t open "${book.title}"', retry: () => _open(context, ref, missing: false));
+      }
+    }
   }
 }
 
@@ -227,16 +235,22 @@ String? downloadLabel(Book book, DownloadProgress? p) {
 }
 
 /// Downloads a server book, saying so if it can't.
-Future<void> downloadServerBook(BuildContext context, WidgetRef ref, Book book) async {
+Future<void> downloadServerBook(BuildContext context, WidgetRef ref, Book book, {bool anyNetwork = false}) async {
   final messenger = ScaffoldMessenger.of(context);
   final downloads = ref.read(absDownloadsProvider);
+  messenger.hideCurrentSnackBar();
   messenger.showSnackBar(SnackBar(content: Text('Downloading "${book.title}"…')));
-  await downloads.download(book);
+  await downloads.download(book, anyNetwork: anyNetwork);
   final error = downloads.progress.value[book.id]?.error ?? downloads.lastError[book.id];
   messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(SnackBar(
-    content: Text(error == null
-        ? '"${book.title}" is downloaded. It plays without a connection.'
-        : 'Couldn\'t download "${book.title}": ${error is AbsException ? error.message : error}'),
-  ));
+  if (error == null) {
+    messenger.showSnackBar(SnackBar(content: Text('"${book.title}" is downloaded. It plays without a connection.')));
+  } else if (context.mounted) {
+    final wifi = error is AbsWaitingForWifi;
+    showServerError(context, ref, error,
+        serverId: book.serverId,
+        doing: wifi ? '"${book.title}" isn\'t downloading' : 'Couldn\'t download "${book.title}"',
+        retry: () => downloadServerBook(context, ref, book, anyNetwork: wifi),
+        retryLabel: wifi ? 'Download anyway' : 'Try again');
+  }
 }

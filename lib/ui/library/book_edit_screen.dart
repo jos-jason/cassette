@@ -11,6 +11,8 @@ import '../../media/metadata/audio_metadata.dart';
 import '../../providers.dart';
 import '../common/color_picker.dart';
 import 'relink_flow.dart';
+import '../../sources/abs/abs_providers.dart';
+import '../../sources/abs/server_details.dart';
 
 /// Genres offered by the Swift app's editor.
 const genreOptions = ['Fantasy', 'Sci-Fi', 'Romance', 'Thriller', 'Non-Fiction', 'Horror', 'Mystery', 'Biography', 'Historical', 'Comedy'];
@@ -56,6 +58,12 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     super.initState();
     title.addListener(() => setState(() {}));
     series.addListener(() => setState(() {}));
+    // A server book's note offers Reset once anything differs from the server's.
+    if (widget.book.isFromServer) {
+      for (final c in [subtitle, author, bookNumber]) {
+        c.addListener(() => setState(() {}));
+      }
+    }
     ref.read(libraryRepositoryProvider).getArt(widget.book.id).then((art) {
       if (!mounted) return;
       BookArt? of(ArtKind k) => art.where((a) => a.kind == k).firstOrNull;
@@ -151,6 +159,47 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     if (mounted) Navigator.pop(context, true);
   }
 
+  /// A server book: where its details come from, and a way back to them.
+  Widget _serverNote(ThemeData theme) {
+    final server = decodeServerDetails(widget.book.serverDetails);
+    final shown = {
+      ServerField.title: title.text.trim(),
+      ServerField.subtitle: subtitle.text.trim(),
+      ServerField.author: author.text.trim(),
+      ServerField.series: series.text.trim(),
+      ServerField.bookNumber: bookNumber.text.trim(),
+      ServerField.genre: genre,
+    };
+    final changed = server != null && shown.entries.any((e) => server.containsKey(e.key) && server[e.key] != e.value);
+    final name = ref.watch(absServersProvider).where((s) => s.id == widget.book.serverId).firstOrNull?.displayName ?? 'its server';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.cloud_outlined),
+        title: Text('From $name'),
+        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(changed ? 'Your changes stay in Cassette; the server keeps its own.' : 'Changes you make stay in Cassette; the server keeps its own.'),
+          if (changed)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => setState(() {
+                  title.text = server[ServerField.title] ?? title.text;
+                  subtitle.text = server[ServerField.subtitle] ?? subtitle.text;
+                  author.text = server[ServerField.author] ?? author.text;
+                  series.text = server[ServerField.series] ?? series.text;
+                  bookNumber.text = server[ServerField.bookNumber] ?? bookNumber.text;
+                  genre = server[ServerField.genre] ?? genre;
+                }),
+                child: const Text('Reset to the server\'s'),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -180,6 +229,7 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
                 trailing: TextButton(onPressed: () => findFileFor(context, ref, widget.book), child: const Text('Find the file…')),
               ),
             ),
+          if (widget.book.isFromServer) _serverNote(theme),
           const _Section('Book info'),
           _Field(controller: title, label: 'Title', error: title.text.trim().isEmpty ? 'A book needs a title' : null),
           _Field(controller: subtitle, label: 'Subtitle'),

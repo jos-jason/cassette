@@ -9,6 +9,7 @@ import '../../sources/abs/abs_models.dart';
 import '../../sources/abs/abs_playback.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../player/player_screen.dart';
+import '../servers/server_errors.dart';
 import '../servers/servers_screen.dart';
 import 'book_tile.dart';
 import 'format.dart';
@@ -165,7 +166,7 @@ Future<void> playServerBook(BuildContext context, WidgetRef ref, Book shown, {bo
     await ref.read(playbackControllerProvider).open(book, play: play);
     if (!play && context.mounted) await openPlayer(context);
   } on AbsException catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    if (context.mounted) showServerError(context, ref, e, serverId: serverId, doing: 'Couldn\'t open "${shown.title}"', retry: () => playServerBook(context, ref, shown, play: play));
   }
 }
 
@@ -178,7 +179,7 @@ Future<void> downloadFromShelf(BuildContext context, WidgetRef ref, Book shown) 
     final book = await serverBookInLibrary(ref.read(libraryRepositoryProvider), ref.read(fileStoreProvider), client, serverId, b);
     if (context.mounted) await downloadServerBook(context, ref, book);
   } on AbsException catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    if (context.mounted) showServerError(context, ref, e, serverId: serverId, doing: 'Couldn\'t download "${shown.title}"', retry: () => downloadFromShelf(context, ref, shown));
   }
 }
 

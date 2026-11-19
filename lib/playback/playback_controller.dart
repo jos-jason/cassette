@@ -313,6 +313,28 @@ class PlaybackController {
     if (to != null) await handler.seek(to);
   }
 
+  bool get _needsFreshSession {
+    final contact = _serverContact;
+    return _session != null && contact != null && _now().difference(contact) >= const Duration(minutes: 30);
+  }
+
+  var _renewing = false;
+
+  Future<void> _renewAndResume() async {
+    _renewing = true;
+    try {
+      await handler.pause();
+      await _refreshServerSession();
+    } catch (_) {
+      // Unreachable: play on with what's loaded; the old session may still
+      // be open.
+      _serverContact = _now();
+    } finally {
+      _renewing = false;
+    }
+    await handler.play();
+  }
+
   /// Before playing a server book again after a long pause: its session
   /// may have closed (after 36 h, or when the server restarted), and its
   /// stream addresses with it, so a new one is opened at the same place.
@@ -523,6 +545,13 @@ class PlaybackController {
     _periodic = playing ? Timer.periodic(saveInterval, (_) => saveNow()) : null;
     if (!playing) saveNow();
     if (!(_book?.isFromServer ?? false)) return;
+    // Play from the lock screen, headphones or the car doesn't come
+    // through [togglePlay]: a session that may have closed during a long
+    // pause is renewed here, then playing carries on.
+    if (playing && _needsFreshSession && !_renewing) {
+      unawaited(_renewAndResume());
+      return;
+    }
     // Counts listening time, and keeps the server's place current.
     if (playing) {
       _playingSince ??= _now();

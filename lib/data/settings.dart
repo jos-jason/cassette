@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -90,6 +92,12 @@ class Settings {
   /// For stores that keep their own keys here (the Audiobookshelf servers).
   SharedPreferences get prefs => _prefs;
 
+  /// Downloads from servers wait for Wi-Fi (or a cable); on by default on
+  /// phones, where mobile data costs.
+  bool get downloadOnWifiOnly => _prefs.getBool(_wifiOnlyKey) ?? (Platform.isIOS || Platform.isAndroid);
+  set downloadOnWifiOnly(bool v) => _prefs.setBool(_wifiOnlyKey, v);
+
+  static const _wifiOnlyKey = 'download_wifi_only';
   static const _sourceKey = 'library_source';
   static const _deviceIdKey = 'device_id';
   static const _legacySettingsKey = 'legacy_settings_copied';

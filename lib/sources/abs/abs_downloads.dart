@@ -1,11 +1,23 @@
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../data/file_store.dart';
 import '../../data/library_repository.dart';
 import '../../domain/models.dart';
 import 'abs_client.dart';
+
+/// The device is only on mobile data, and downloads wait for Wi-Fi.
+class AbsWaitingForWifi extends AbsException {
+  const AbsWaitingForWifi() : super('You\'re on mobile data, and downloads wait for Wi-Fi.');
+}
+
+/// Whether the only connection is mobile data (no Wi-Fi, no cable).
+Future<bool> onMobileDataOnly() async {
+  final r = await Connectivity().checkConnectivity();
+  return r.contains(ConnectivityResult.mobile) && !r.any((c) => c == ConnectivityResult.wifi || c == ConnectivityResult.ethernet);
+}
 
 /// How a book's download is going.
 class DownloadProgress {
@@ -26,11 +38,15 @@ class DownloadProgress {
 /// `.part` file first and renamed when complete; an interrupted download
 /// carries on from where it stopped (the server takes range requests).
 class AbsDownloads {
-  AbsDownloads({required this.repo, required this.store, required this.client});
+  AbsDownloads({required this.repo, required this.store, required this.client, this.wifiOnly, this.mobileDataOnly = onMobileDataOnly});
 
   final LibraryRepository repo;
   final FileStore store;
   final Future<AbsClient> Function(String serverId) client;
+
+  /// Whether downloads wait for Wi-Fi (the setting); null: never.
+  final bool Function()? wifiOnly;
+  final Future<bool> Function() mobileDataOnly;
 
   /// Books downloading, or whose download stopped with an error, by ID.
   final progress = ValueNotifier<Map<String, DownloadProgress>>(const {});
@@ -52,11 +68,20 @@ class AbsDownloads {
   }
 
   /// Downloads [book]'s files. Returns when it's done, stopped or failed
-  /// (the error is also kept in [progress]).
-  Future<void> download(Book book) async {
+  /// (the error is also kept in [progress]). With [anyNetwork], also on
+  /// mobile data when downloads otherwise wait for Wi-Fi.
+  Future<void> download(Book book, {bool anyNetwork = false}) async {
     if (!book.isFromServer || isRunning(book.id)) return;
     _cancelled.remove(book.id);
     lastError.remove(book.id);
+    if (!anyNetwork && (wifiOnly?.call() ?? false)) {
+      try {
+        if (await mobileDataOnly()) {
+          lastError[book.id] = const AbsWaitingForWifi();
+          return;
+        }
+      } catch (_) {} // can't tell: go ahead
+    }
     _set(book.id, const DownloadProgress(done: 0, total: 0));
     try {
       final c = await client(book.serverId!);

@@ -41,6 +41,10 @@ class Books extends Table with Syncable {
   TextColumn get serverId => text().nullable()();
   TextColumn get serverItemId => text().nullable()();
 
+  /// The server's own details for the book (JSON), as last seen; a field
+  /// that differs from it was changed here, and keeps that change.
+  TextColumn get serverDetails => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -162,7 +166,7 @@ class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -173,6 +177,7 @@ class CassetteDatabase extends _$CassetteDatabase {
             await m.addColumn(books, books.serverId);
             await m.addColumn(books, books.serverItemId);
           }
+          if (from < 5) await m.addColumn(books, books.serverDetails);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

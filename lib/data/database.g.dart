@@ -231,6 +231,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _serverDetailsMeta = const VerificationMeta(
+    'serverDetails',
+  );
+  @override
+  late final GeneratedColumn<String> serverDetails = GeneratedColumn<String>(
+    'server_details',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -253,6 +264,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     audioStatus,
     serverId,
     serverItemId,
+    serverDetails,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -416,6 +428,15 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         ),
       );
     }
+    if (data.containsKey('server_details')) {
+      context.handle(
+        _serverDetailsMeta,
+        serverDetails.isAcceptableOrUnknown(
+          data['server_details']!,
+          _serverDetailsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -505,6 +526,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         DriftSqlType.string,
         data['${effectivePrefix}server_item_id'],
       ),
+      serverDetails: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_details'],
+      ),
     );
   }
 
@@ -545,6 +570,10 @@ class BookRow extends DataClass implements Insertable<BookRow> {
   /// server, and the book's ID there. Null for the device's own books.
   final String? serverId;
   final String? serverItemId;
+
+  /// The server's own details for the book (JSON), as last seen; a field
+  /// that differs from it was changed here, and keeps that change.
+  final String? serverDetails;
   const BookRow({
     required this.updatedAt,
     required this.updatedBy,
@@ -566,6 +595,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     required this.audioStatus,
     this.serverId,
     this.serverItemId,
+    this.serverDetails,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -599,6 +629,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     }
     if (!nullToAbsent || serverItemId != null) {
       map['server_item_id'] = Variable<String>(serverItemId);
+    }
+    if (!nullToAbsent || serverDetails != null) {
+      map['server_details'] = Variable<String>(serverDetails);
     }
     return map;
   }
@@ -635,6 +668,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       serverItemId: serverItemId == null && nullToAbsent
           ? const Value.absent()
           : Value(serverItemId),
+      serverDetails: serverDetails == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverDetails),
     );
   }
 
@@ -666,6 +702,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       audioStatus: serializer.fromJson<String>(json['audioStatus']),
       serverId: serializer.fromJson<String?>(json['serverId']),
       serverItemId: serializer.fromJson<String?>(json['serverItemId']),
+      serverDetails: serializer.fromJson<String?>(json['serverDetails']),
     );
   }
   @override
@@ -692,6 +729,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       'audioStatus': serializer.toJson<String>(audioStatus),
       'serverId': serializer.toJson<String?>(serverId),
       'serverItemId': serializer.toJson<String?>(serverItemId),
+      'serverDetails': serializer.toJson<String?>(serverDetails),
     };
   }
 
@@ -716,6 +754,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     String? audioStatus,
     Value<String?> serverId = const Value.absent(),
     Value<String?> serverItemId = const Value.absent(),
+    Value<String?> serverDetails = const Value.absent(),
   }) => BookRow(
     updatedAt: updatedAt ?? this.updatedAt,
     updatedBy: updatedBy ?? this.updatedBy,
@@ -741,6 +780,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     audioStatus: audioStatus ?? this.audioStatus,
     serverId: serverId.present ? serverId.value : this.serverId,
     serverItemId: serverItemId.present ? serverItemId.value : this.serverItemId,
+    serverDetails: serverDetails.present
+        ? serverDetails.value
+        : this.serverDetails,
   );
   BookRow copyWithCompanion(BooksCompanion data) {
     return BookRow(
@@ -782,6 +824,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       serverItemId: data.serverItemId.present
           ? data.serverItemId.value
           : this.serverItemId,
+      serverDetails: data.serverDetails.present
+          ? data.serverDetails.value
+          : this.serverDetails,
     );
   }
 
@@ -807,13 +852,14 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           ..write('fingerprint: $fingerprint, ')
           ..write('audioStatus: $audioStatus, ')
           ..write('serverId: $serverId, ')
-          ..write('serverItemId: $serverItemId')
+          ..write('serverItemId: $serverItemId, ')
+          ..write('serverDetails: $serverDetails')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     updatedAt,
     updatedBy,
     deleted,
@@ -834,7 +880,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     audioStatus,
     serverId,
     serverItemId,
-  );
+    serverDetails,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -858,7 +905,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           other.fingerprint == this.fingerprint &&
           other.audioStatus == this.audioStatus &&
           other.serverId == this.serverId &&
-          other.serverItemId == this.serverItemId);
+          other.serverItemId == this.serverItemId &&
+          other.serverDetails == this.serverDetails);
 }
 
 class BooksCompanion extends UpdateCompanion<BookRow> {
@@ -882,6 +930,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
   final Value<String> audioStatus;
   final Value<String?> serverId;
   final Value<String?> serverItemId;
+  final Value<String?> serverDetails;
   final Value<int> rowid;
   const BooksCompanion({
     this.updatedAt = const Value.absent(),
@@ -904,6 +953,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.audioStatus = const Value.absent(),
     this.serverId = const Value.absent(),
     this.serverItemId = const Value.absent(),
+    this.serverDetails = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -927,6 +977,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.audioStatus = const Value.absent(),
     this.serverId = const Value.absent(),
     this.serverItemId = const Value.absent(),
+    this.serverDetails = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : updatedAt = Value(updatedAt),
        updatedBy = Value(updatedBy),
@@ -955,6 +1006,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Expression<String>? audioStatus,
     Expression<String>? serverId,
     Expression<String>? serverItemId,
+    Expression<String>? serverDetails,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -979,6 +1031,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       if (audioStatus != null) 'audio_status': audioStatus,
       if (serverId != null) 'server_id': serverId,
       if (serverItemId != null) 'server_item_id': serverItemId,
+      if (serverDetails != null) 'server_details': serverDetails,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1004,6 +1057,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Value<String>? audioStatus,
     Value<String?>? serverId,
     Value<String?>? serverItemId,
+    Value<String?>? serverDetails,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1027,6 +1081,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       audioStatus: audioStatus ?? this.audioStatus,
       serverId: serverId ?? this.serverId,
       serverItemId: serverItemId ?? this.serverItemId,
+      serverDetails: serverDetails ?? this.serverDetails,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1094,6 +1149,9 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     if (serverItemId.present) {
       map['server_item_id'] = Variable<String>(serverItemId.value);
     }
+    if (serverDetails.present) {
+      map['server_details'] = Variable<String>(serverDetails.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1123,6 +1181,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
           ..write('audioStatus: $audioStatus, ')
           ..write('serverId: $serverId, ')
           ..write('serverItemId: $serverItemId, ')
+          ..write('serverDetails: $serverDetails, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4603,6 +4662,7 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   Value<String> audioStatus,
   Value<String?> serverId,
   Value<String?> serverItemId,
+  Value<String?> serverDetails,
   Value<int> rowid,
 });
 typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
@@ -4626,6 +4686,7 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<String> audioStatus,
   Value<String?> serverId,
   Value<String?> serverItemId,
+  Value<String?> serverDetails,
   Value<int> rowid,
 });
 
@@ -4834,6 +4895,11 @@ class $$BooksTableFilterComposer
 
   ColumnFilters<String> get serverItemId => $composableBuilder(
     column: $table.serverItemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverDetails => $composableBuilder(
+    column: $table.serverDetails,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5071,6 +5137,11 @@ class $$BooksTableOrderingComposer
     column: $table.serverItemId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get serverDetails => $composableBuilder(
+    column: $table.serverDetails,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -5157,6 +5228,11 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get serverItemId => $composableBuilder(
     column: $table.serverItemId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serverDetails => $composableBuilder(
+    column: $table.serverDetails,
     builder: (column) => column,
   );
 
@@ -5340,6 +5416,7 @@ class $$BooksTableTableManager
                 Value<String> audioStatus = const Value.absent(),
                 Value<String?> serverId = const Value.absent(),
                 Value<String?> serverItemId = const Value.absent(),
+                Value<String?> serverDetails = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 updatedAt: updatedAt,
@@ -5362,6 +5439,7 @@ class $$BooksTableTableManager
                 audioStatus: audioStatus,
                 serverId: serverId,
                 serverItemId: serverItemId,
+                serverDetails: serverDetails,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5386,6 +5464,7 @@ class $$BooksTableTableManager
                 Value<String> audioStatus = const Value.absent(),
                 Value<String?> serverId = const Value.absent(),
                 Value<String?> serverItemId = const Value.absent(),
+                Value<String?> serverDetails = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 updatedAt: updatedAt,
@@ -5408,6 +5487,7 @@ class $$BooksTableTableManager
                 audioStatus: audioStatus,
                 serverId: serverId,
                 serverItemId: serverItemId,
+                serverDetails: serverDetails,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

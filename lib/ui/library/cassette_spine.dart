@@ -12,6 +12,7 @@ import '../cassette/cover_colors.dart';
 import '../player/player_screen.dart';
 import 'book_tile.dart';
 import 'relink_flow.dart';
+import '../servers/server_errors.dart';
 import 'server_shelf.dart';
 
 /// A book as a cassette box seen side-on, as the Swift app's
@@ -56,7 +57,7 @@ class CassetteSpine extends ConsumerWidget {
       } on BookUnavailableException {
         if (context.mounted) await offerRelink(context, ref, book);
       } on AbsException catch (e) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        if (context.mounted) showServerError(context, ref, e, serverId: book.serverId, doing: 'Couldn\'t open "${book.title}"', retry: () => open(play: play));
       }
     }
 

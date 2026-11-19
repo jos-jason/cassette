@@ -45,6 +45,7 @@ class Book {
     this.audioStatus = AudioStatus.local,
     this.serverId,
     this.serverItemId,
+    this.serverDetails,
   });
 
   final String id;
@@ -77,6 +78,10 @@ class Book {
   final String? serverId;
   final String? serverItemId;
 
+  /// The server's own details (JSON: title, subtitle, author, series,
+  /// bookNumber, genre), as last seen. See `sources/abs/server_details.dart`.
+  final String? serverDetails;
+
   bool get isFromServer => serverId != null && serverItemId != null;
 
   /// [bookNumber] as a number, or null when it isn't one.
@@ -96,6 +101,7 @@ class Book {
     String? boxArtPrompt,
     String? Function()? fingerprint,
     AudioStatus? audioStatus,
+    String? Function()? serverDetails,
   }) {
     return Book(
       id: id,
@@ -116,6 +122,7 @@ class Book {
       audioStatus: audioStatus ?? this.audioStatus,
       serverId: serverId,
       serverItemId: serverItemId,
+      serverDetails: serverDetails != null ? serverDetails() : this.serverDetails,
     );
   }
 

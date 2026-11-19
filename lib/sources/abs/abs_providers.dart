@@ -8,6 +8,7 @@ import '../../domain/models.dart';
 import '../../providers.dart';
 import 'abs_client.dart';
 import 'abs_downloads.dart';
+import 'abs_playback.dart';
 import 'abs_models.dart';
 import 'abs_store.dart';
 
@@ -104,6 +105,7 @@ final absDownloadsProvider = Provider<AbsDownloads>((ref) {
     repo: ref.watch(libraryRepositoryProvider),
     store: ref.watch(fileStoreProvider),
     client: (serverId) => ref.read(absClientProvider(serverId).future),
+    wifiOnly: () => ref.read(settingsProvider).downloadOnWifiOnly,
   );
   ref.onDispose(downloads.progress.dispose);
   return downloads;
@@ -174,9 +176,17 @@ final absBooksProvider = StreamProvider.family<AbsLoad<List<AbsBook>>, (String, 
   final index = ref.watch(absBookIndexProvider);
   final client = ref.watch(absClientProvider(serverId).future);
   client.ignore(); // awaited later; an error then is handled there
+  final repo = ref.watch(libraryRepositoryProvider);
   return _savedThenFresh(
     () => cache.books(serverId, libraryId),
-    () async => (await client).allBooks(libraryId),
+    () async {
+      final books = await (await client).allBooks(libraryId);
+      // The books started from here follow the server's changes.
+      try {
+        await followServerBooks(repo, serverId, books);
+      } catch (_) {}
+      return books;
+    },
     (v) => cache.saveBooks(serverId, libraryId, v),
   ).map((load) {
     for (final b in load.value ?? const <AbsBook>[]) {
