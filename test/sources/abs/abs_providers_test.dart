@@ -1,16 +1,22 @@
 import 'dart:io';
 
+import 'package:cassette/data/database.dart';
 import 'package:cassette/data/file_store.dart';
+import 'package:cassette/data/library_repository.dart';
+import 'package:cassette/domain/models.dart';
 import 'package:cassette/data/settings.dart';
 import 'package:cassette/providers.dart';
 import 'package:cassette/sources/abs/abs_client.dart';
 import 'package:cassette/sources/abs/abs_models.dart';
+import 'package:cassette/sources/abs/abs_playback.dart';
 import 'package:cassette/sources/abs/abs_providers.dart';
 import 'package:cassette/sources/abs/abs_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cassette/sync/engine/clock.dart';
 
 import 'abs_test.dart' show FakeAbs;
 
@@ -97,5 +103,23 @@ void main() {
     container.invalidate(absClientProvider(server.id));
     final seen = await loads((server.id, 'lib'));
     expect(seen.last.error, isA<AbsAuthException>());
+  });
+
+  test('starting a server book puts it in the library once, with its cover', () async {
+    final server = await container.read(absServersProvider.notifier).signIn(fake.url, 'reader', 'secret');
+    final client = await container.read(absClientProvider(server.id).future);
+    final b = (await client.allBooks('lib')).first;
+    final db = CassetteDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = LibraryRepository(db, SyncClock('t'));
+    final store = FileStore(tmp);
+    final first = await serverBookInLibrary(repo, store, client, server.id, b);
+    final again = await serverBookInLibrary(repo, store, client, server.id, b);
+    expect(again.id, first.id);
+    expect((first.serverId, first.serverItemId, first.audioStatus), (server.id, 'book-0', AudioStatus.remoteOnly));
+    expect((first.series, first.bookNumber), ('Keepers', '1'));
+    final saved = (await repo.getBook(first.id))!;
+    expect(saved.isFromServer, isTrue);
+    expect((await repo.getArt(first.id)).single.kind, ArtKind.embedded);
   });
 }

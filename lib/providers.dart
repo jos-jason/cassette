@@ -20,6 +20,7 @@ import 'library/legacy/legacy_migration.dart';
 import 'library/relink.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
+import 'sources/abs/abs_playback.dart';
 import 'sources/abs/abs_providers.dart';
 import 'sync/engine/clock.dart';
 import 'ui/cassette/cover_colors.dart';
@@ -85,6 +86,11 @@ final playbackControllerProvider = Provider<PlaybackController>((ref) {
     repo: ref.watch(libraryRepositoryProvider),
     store: ref.watch(fileStoreProvider),
     settings: ref.watch(settingsProvider),
+    server: AbsServerPlayback(
+      client: (serverId) => ref.read(absClientProvider(serverId).future),
+      deviceId: ref.watch(settingsProvider).deviceId,
+      clientVersion: '2.0.0',
+    ),
   );
   ref.onDispose(controller.dispose);
   return controller;

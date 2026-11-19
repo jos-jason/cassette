@@ -207,6 +207,86 @@ class AbsClient {
     return r.bodyBytes;
   }
 
+  // MARK: Listening
+
+  /// Opens a play session: the server says which files to stream (played
+  /// as they are when [mimeTypes] covers them), the chapters, and where
+  /// this account is in the book. Opening one closes this device's
+  /// previous session.
+  Future<AbsSession> play(String itemId, {required String deviceId, String clientVersion = '', List<String> mimeTypes = absPlayableMimeTypes}) async {
+    final r = await _send((headers) => _http.post(
+          _join(_base, '/api/items/$itemId/play'),
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'deviceInfo': {'deviceId': deviceId, 'clientName': 'Cassette', 'clientVersion': clientVersion},
+            'forceDirectPlay': false,
+            'forceTranscode': false,
+            'supportedMimeTypes': mimeTypes,
+            'mediaPlayer': 'cassette',
+          }),
+        ));
+    _check(r);
+    final session = AbsSession.fromJson(_decode(r.body), _base);
+    if (session == null) throw AbsException('${server.displayName} couldn\'t play that book.');
+    return session;
+  }
+
+  /// Tells the server where the book is, and how long was listened since
+  /// the last sync. Also updates this account's place in the book.
+  Future<void> syncSession(String sessionId, {required Duration position, required Duration listened, Duration? duration}) =>
+      _postJson('/api/session/$sessionId/sync', _sessionBody(position, listened, duration));
+
+  /// Ends a session (with a last sync).
+  Future<void> closeSession(String sessionId, {required Duration position, required Duration listened, Duration? duration}) =>
+      _postJson('/api/session/$sessionId/close', _sessionBody(position, listened, duration));
+
+  Map<String, Object?> _sessionBody(Duration position, Duration listened, Duration? duration) => {
+        'currentTime': position.inMicroseconds / 1e6,
+        'timeListened': listened.inMicroseconds / 1e6,
+        if (duration != null && duration > Duration.zero) 'duration': duration.inMicroseconds / 1e6,
+      };
+
+  /// This account's place in a book, or null when it hasn't started it.
+  Future<AbsProgress?> progress(String itemId) async {
+    final r = await _send((headers) => _http.get(_join(_base, '/api/me/progress/$itemId'), headers: headers));
+    if (r.statusCode == 404) return null;
+    _check(r);
+    return AbsProgress.fromJson(_decode(r.body));
+  }
+
+  /// This account's bookmarks in a book.
+  Future<List<AbsBookmark>> bookmarks(String itemId) async {
+    final j = await _getJson('/api/me/bookmarks/$itemId');
+    final list = j is List ? j : (j is Map && j['bookmarks'] is List ? j['bookmarks'] as List : const []);
+    return [for (final b in list) ?AbsBookmark.fromJson(b)];
+  }
+
+  /// Bookmarks are known by their time in the book.
+  Future<void> addBookmark(String itemId, Duration time, String title) =>
+      _postJson('/api/me/item/$itemId/bookmark', {'time': _bookmarkSeconds(time), 'title': title});
+
+  Future<void> renameBookmark(String itemId, Duration time, String title) => _sendJson(
+      (headers, body) => _http.patch(_join(_base, '/api/me/item/$itemId/bookmark'), headers: headers, body: body),
+      {'time': _bookmarkSeconds(time), 'title': title});
+
+  Future<void> deleteBookmark(String itemId, Duration time) async {
+    final r = await _send((headers) => _http.delete(_join(_base, '/api/me/item/$itemId/bookmark/${_bookmarkSeconds(time)}'), headers: headers));
+    if (r.statusCode == 404) return; // already gone
+    _check(r);
+  }
+
+  /// Whole seconds, as Audiobookshelf's own apps keep them; the time is
+  /// also how the server finds a bookmark again.
+  static int _bookmarkSeconds(Duration time) => time.inSeconds;
+
+  Future<void> _postJson(String path, Map<String, Object?> body) =>
+      _sendJson((headers, b) => _http.post(_join(_base, path), headers: headers, body: b), body);
+
+  Future<void> _sendJson(Future<http.Response> Function(Map<String, String> headers, String body) send, Map<String, Object?> body) async {
+    final r = await _send((headers) => send({...headers, 'Content-Type': 'application/json'}, jsonEncode(body)));
+    _check(r);
+  }
+
   // MARK: Requests
 
   Future<Object?> _getJson(String path, [Map<String, String>? query]) async {

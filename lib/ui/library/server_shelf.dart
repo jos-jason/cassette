@@ -6,7 +6,9 @@ import '../../domain/sorting.dart';
 import '../../providers.dart';
 import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_models.dart';
+import '../../sources/abs/abs_playback.dart';
 import '../../sources/abs/abs_providers.dart';
+import '../player/player_screen.dart';
 import '../servers/servers_screen.dart';
 import 'book_tile.dart';
 import 'format.dart';
@@ -28,7 +30,7 @@ class LibrarySourceButton extends ConsumerWidget {
     };
     return MenuAnchor(
       menuChildren: [
-        _choice(context, ref, null, 'On this device', Icons.phone_iphone, source == null),
+        _choice(context, ref, null, 'My library', Icons.library_books_outlined, source == null),
         for (final server in servers) ...[
           const Divider(),
           Padding(
@@ -152,21 +154,40 @@ class ServerShelf extends ConsumerWidget {
   }
 }
 
-/// A server book's details. Playing and downloading come in the next
-/// slices of Phase 6.
+/// Starts a book shown from a server: puts it in the library (the first
+/// time) and opens it in the player, or with [play] plays it.
+Future<void> playServerBook(BuildContext context, WidgetRef ref, Book shown, {bool play = false}) async {
+  final (serverId, itemId) = parseServerBookId(shown.id)!;
+  try {
+    final client = await ref.read(absClientProvider(serverId).future);
+    final b = ref.read(absBookIndexProvider)[shown.id] ?? await client.book(itemId);
+    final book = await serverBookInLibrary(ref.read(libraryRepositoryProvider), ref.read(fileStoreProvider), client, serverId, b);
+    await ref.read(playbackControllerProvider).open(book, play: play);
+    if (!play && context.mounted) await openPlayer(context);
+  } on AbsException catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+  }
+}
+
+/// A server book's details, with Play. Downloading comes in the next
+/// slice of Phase 6.
 Future<void> showServerBookSheet(BuildContext context, Book book) {
   final (serverId, itemId) = parseServerBookId(book.id)!;
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (context) => _ServerBookSheet(book: book, serverId: serverId, itemId: itemId),
+    builder: (_) => _ServerBookSheet(book: book, serverId: serverId, itemId: itemId, parent: context),
   );
 }
 
 class _ServerBookSheet extends ConsumerWidget {
-  const _ServerBookSheet({required this.book, required this.serverId, required this.itemId});
+  const _ServerBookSheet({required this.book, required this.serverId, required this.itemId, required this.parent});
   final Book book;
+
+  /// Where the sheet was opened from, which stays after it closes (to open
+  /// the player from).
+  final BuildContext parent;
   final String serverId;
   final String itemId;
 
@@ -207,13 +228,26 @@ class _ServerBookSheet extends ConsumerWidget {
               ]),
             ),
           ]),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                playServerBook(parent, ref, book);
+              },
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Play'),
+            ),
+          ),
           const SizedBox(height: 20),
           if (full != null && full.description.isNotEmpty)
             Text(_plain(full.description))
           else if (details.isLoading)
             const LinearProgressIndicator(),
           const SizedBox(height: 20),
-          Text('Playing and downloading books from Audiobookshelf come next.', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          Text('It streams from the server. Downloading to listen offline comes next.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),
     );

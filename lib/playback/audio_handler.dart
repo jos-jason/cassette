@@ -12,12 +12,13 @@ import 'book_timeline.dart';
 class PlayableBook {
   PlayableBook({
     required this.id,
-    required this.files,
+    this.files = const [],
+    this.streams,
     List<Duration>? fileDurations,
     required this.title,
     this.author = '',
     this.artUri,
-  }) : fileDurations = fileDurations ?? List.filled(files.length, Duration.zero);
+  }) : fileDurations = fileDurations ?? List.filled(streams?.length ?? files.length, Duration.zero);
 
   /// A single-file book.
   PlayableBook.single({required String id, required File file, required String title, String author = '', Uri? artUri})
@@ -27,6 +28,10 @@ class PlayableBook {
 
   /// In play order; played back to back without a gap.
   final List<File> files;
+
+  /// Instead of [files]: addresses to stream from (a book on an
+  /// Audiobookshelf server), in play order.
+  final List<Uri>? streams;
 
   /// Each file's length (from import), so positions can be given for the
   /// whole book before the player has opened every file.
@@ -217,7 +222,12 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
       duration: _timeline.total > Duration.zero ? _timeline.total : null,
     ));
     await _player.setAudioSources(
-      [for (final f in book.files) AudioSource.file(f.path)],
+      [
+        if (book.streams case final streams?)
+          for (final u in streams) AudioSource.uri(u)
+        else
+          for (final f in book.files) AudioSource.file(f.path),
+      ],
       initialIndex: index,
       initialPosition: offset,
     );

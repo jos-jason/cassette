@@ -43,6 +43,8 @@ class Book {
     this.boxArtPrompt = '',
     this.fingerprint,
     this.audioStatus = AudioStatus.local,
+    this.serverId,
+    this.serverItemId,
   });
 
   final String id;
@@ -68,6 +70,14 @@ class Book {
   /// two devices. See `media/fingerprint.dart`.
   final String? fingerprint;
   final AudioStatus audioStatus;
+
+  /// For a book from an Audiobookshelf server (D9): Cassette's ID for the
+  /// server, and the book's ID there. Its audio and place are on the
+  /// server; the rest (colors, pictures, collections) is Cassette's.
+  final String? serverId;
+  final String? serverItemId;
+
+  bool get isFromServer => serverId != null && serverItemId != null;
 
   /// [bookNumber] as a number, or null when it isn't one.
   double? get bookNumberValue => double.tryParse(bookNumber.trim());
@@ -104,6 +114,8 @@ class Book {
       boxArtPrompt: boxArtPrompt ?? this.boxArtPrompt,
       fingerprint: fingerprint != null ? fingerprint() : this.fingerprint,
       audioStatus: audioStatus ?? this.audioStatus,
+      serverId: serverId,
+      serverItemId: serverItemId,
     );
   }
 

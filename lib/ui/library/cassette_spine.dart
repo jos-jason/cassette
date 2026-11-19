@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
+import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../cassette/cover_colors.dart';
 import '../player/player_screen.dart';
@@ -47,13 +48,15 @@ class CassetteSpine extends ConsumerWidget {
     final onServer = parseServerBookId(book.id) != null;
 
     Future<void> open({required bool play}) async {
-      if (onServer) return showServerBookSheet(context, book);
+      if (onServer) return play ? playServerBook(context, ref, book, play: true) : showServerBookSheet(context, book);
       if (missing) return offerRelink(context, ref, book);
       try {
         await ref.read(playbackControllerProvider).open(book, play: play);
         if (!play && context.mounted) await openPlayer(context);
       } on BookUnavailableException {
         if (context.mounted) await offerRelink(context, ref, book);
+      } on AbsException catch (e) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       }
     }
 
@@ -112,6 +115,7 @@ class CassetteSpine extends ConsumerWidget {
           ),
           // Over the dimming, so it stays readable.
           if (missing) const Positioned(top: _inset + 3, left: _inset + 3, child: _NoAudioMark()),
+          if (book.isFromServer) Positioned(top: _inset + 3, left: _inset + 3, child: _ServerMark(serverId: book.serverId!)),
         ]),
       ),
     );
@@ -265,6 +269,29 @@ class _NoAudioMark extends StatelessWidget {
           Icon(Icons.link_off, size: 11, color: theme.colorScheme.onErrorContainer),
           const SizedBox(width: 3),
           Text('No audio', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: theme.colorScheme.onErrorContainer)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// On a spine whose book is on an Audiobookshelf server: which one.
+class _ServerMark extends ConsumerWidget {
+  const _ServerMark({required this.serverId});
+  final String serverId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final name = ref.watch(absServersProvider).where((s) => s.id == serverId).firstOrNull?.displayName ?? 'Server';
+    return DecoratedBox(
+      decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(4)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.cloud_outlined, size: 11, color: theme.colorScheme.onSecondaryContainer),
+          const SizedBox(width: 3),
+          Text(name, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: theme.colorScheme.onSecondaryContainer)),
         ]),
       ),
     );

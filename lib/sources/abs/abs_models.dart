@@ -206,3 +206,98 @@ class AbsBook {
 String _str(Object? v) => v is String ? v : '';
 Duration _seconds(Object? v) => v is num && v.isFinite && v > 0 ? Duration(microseconds: (v * 1e6).round()) : Duration.zero;
 DateTime _millis(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt(), isUtc: true) : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+/// Formats Cassette plays as they are (D4: M4B, M4A, MP3). Anything else
+/// the server sends as a stream it converts itself.
+const absPlayableMimeTypes = ['audio/mpeg', 'audio/mp4', 'audio/x-m4b', 'audio/x-m4a', 'audio/aac', 'audio/m4b'];
+
+/// An open play session: what to stream, the chapters, and where this
+/// account is in the book.
+class AbsSession {
+  const AbsSession({
+    required this.id,
+    required this.itemId,
+    required this.tracks,
+    required this.trackDurations,
+    this.chapters = const [],
+    this.position = Duration.zero,
+    this.duration = Duration.zero,
+    this.direct = true,
+  });
+
+  final String id;
+  final String itemId;
+
+  /// Each file's address, in play order. Direct play uses the server's
+  /// public session address (`/public/session/<id>/track/<n>`), which
+  /// needs no token while the session is open, so a token running out
+  /// mid-book can't stop playback.
+  final List<Uri> tracks;
+  final List<Duration> trackDurations;
+
+  /// (title, start) in book time.
+  final List<(String, Duration)> chapters;
+
+  /// Where the server says this account is.
+  final Duration position;
+  final Duration duration;
+
+  /// Played as the files are, not converted on the fly.
+  final bool direct;
+
+  static AbsSession? fromJson(Object? j, Uri base) {
+    if (j is! Map || j['id'] is! String || j['audioTracks'] is! List) return null;
+    final id = j['id'] as String;
+    final direct = j['playMethod'] == 0;
+    final tracks = <Uri>[];
+    final durations = <Duration>[];
+    for (final t in j['audioTracks'] as List) {
+      if (t is! Map) continue;
+      final index = (t['index'] as num?)?.toInt() ?? tracks.length + 1;
+      final content = t['contentUrl'] as String? ?? '';
+      tracks.add(direct
+          ? base.replace(path: '${base.path}/public/session/$id/track/$index')
+          : base.replace(path: '${base.path}${Uri.parse(content).path}', query: Uri.parse(content).query.isEmpty ? null : Uri.parse(content).query));
+      durations.add(_seconds(t['duration']));
+    }
+    if (tracks.isEmpty) return null;
+    return AbsSession(
+      id: id,
+      itemId: _str(j['libraryItemId']),
+      tracks: tracks,
+      trackDurations: durations,
+      chapters: [
+        if (j['chapters'] case final List list)
+          for (final c in list)
+            if (c is Map && c['start'] is num) (_str(c['title']), _seconds(c['start'])),
+      ],
+      position: _seconds(j['currentTime']),
+      duration: _seconds(j['duration']),
+      direct: direct,
+    );
+  }
+}
+
+/// This account's place in a book on the server.
+class AbsProgress {
+  const AbsProgress({required this.position, required this.updatedAt, this.finished = false});
+  final Duration position;
+  final DateTime updatedAt;
+  final bool finished;
+
+  static AbsProgress? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return AbsProgress(position: _seconds(j['currentTime']), updatedAt: _millis(j['lastUpdate']), finished: j['isFinished'] == true);
+  }
+}
+
+/// A bookmark on the server: only a time (which is how it's found) and
+/// a title. Cassette's colors and notes stay in Cassette.
+class AbsBookmark {
+  const AbsBookmark({required this.time, required this.title});
+  final Duration time;
+  final String title;
+
+  static AbsBookmark? fromJson(Object? j) =>
+      j is Map && j['time'] is num ? AbsBookmark(time: _seconds(j['time']), title: _str(j['title'])) : null;
+}

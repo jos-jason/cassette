@@ -155,7 +155,7 @@ class _BookmarkEditorState extends ConsumerState<_BookmarkEditor> {
       final controller = ref.read(playbackControllerProvider);
       await controller.addBookmark(label: label.text, color: color, note: note.text, at: at);
     } else {
-      await ref.read(libraryRepositoryProvider).saveBookmark(existing.copyWith(
+      await ref.read(playbackControllerProvider).updateBookmark(existing.copyWith(
             label: label.text.trim().isEmpty ? existing.label : label.text.trim(),
             note: note.text.trim(),
             color: color,

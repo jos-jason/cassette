@@ -105,6 +105,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  // A newer place from listening elsewhere (a server book).
+                  ValueListenableBuilder<Duration?>(
+                    valueListenable: controller.serverPlace,
+                    builder: (context, place, _) => place == null
+                        ? const SizedBox.shrink()
+                        : Card(
+                            margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                            child: ListTile(
+                              leading: const Icon(Icons.cloud_sync_outlined),
+                              title: Text('Jump to ${formatClock(place)}?'),
+                              subtitle: const Text('Where you got to on another device'),
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                TextButton(onPressed: () => controller.serverPlace.value = null, child: const Text('Stay')),
+                                FilledButton(onPressed: controller.jumpToServerPlace, child: const Text('Jump')),
+                              ]),
+                            ),
+                          ),
+                  ),
                   const Padding(padding: EdgeInsets.only(top: 4), child: BookmarkTimeline()),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 40),

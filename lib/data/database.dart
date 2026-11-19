@@ -36,6 +36,11 @@ class Books extends Table with Syncable {
   /// [AudioStatus] name. Local to this device: not synced.
   TextColumn get audioStatus => text().withDefault(const Constant('local'))();
 
+  /// For a book from an Audiobookshelf server (D9): Cassette's ID for the
+  /// server, and the book's ID there. Null for the device's own books.
+  TextColumn get serverId => text().nullable()();
+  TextColumn get serverItemId => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -157,13 +162,17 @@ class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onUpgrade: (m, from, to) async {
           if (from < 2) await m.addColumn(bookFiles, bookFiles.title);
           if (from < 3) await m.addColumn(bookFiles, bookFiles.bookmark);
+          if (from < 4) {
+            await m.addColumn(books, books.serverId);
+            await m.addColumn(books, books.serverItemId);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

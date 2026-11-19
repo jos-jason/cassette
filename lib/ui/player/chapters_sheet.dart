@@ -136,7 +136,7 @@ class _BookmarkRow extends ConsumerWidget {
         padding: const EdgeInsets.only(right: 24),
         child: Icon(Icons.delete_outline, color: theme.colorScheme.onErrorContainer),
       ),
-      onDismissed: (_) => ref.read(libraryRepositoryProvider).deleteBookmark(b.id),
+      onDismissed: (_) => ref.read(playbackControllerProvider).deleteBookmark(b),
       child: ListTile(
         leading: Icon(Icons.bookmark, color: color),
         title: Text(b.label, style: TextStyle(color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -170,7 +170,7 @@ class _BookmarkRow extends ConsumerWidget {
         Navigator.pop(context);
         openBookmarkNotes(context);
       case 'delete':
-        ref.read(libraryRepositoryProvider).deleteBookmark(bookmark.id);
+        ref.read(playbackControllerProvider).deleteBookmark(bookmark);
     }
   }
 }

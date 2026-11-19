@@ -209,6 +209,28 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant('local'),
   );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverItemIdMeta = const VerificationMeta(
+    'serverItemId',
+  );
+  @override
+  late final GeneratedColumn<String> serverItemId = GeneratedColumn<String>(
+    'server_item_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -229,6 +251,8 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     boxArtPrompt,
     fingerprint,
     audioStatus,
+    serverId,
+    serverItemId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -377,6 +401,21 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         ),
       );
     }
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
+    if (data.containsKey('server_item_id')) {
+      context.handle(
+        _serverItemIdMeta,
+        serverItemId.isAcceptableOrUnknown(
+          data['server_item_id']!,
+          _serverItemIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -458,6 +497,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         DriftSqlType.string,
         data['${effectivePrefix}audio_status'],
       )!,
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_id'],
+      ),
+      serverItemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_item_id'],
+      ),
     );
   }
 
@@ -493,6 +540,11 @@ class BookRow extends DataClass implements Insertable<BookRow> {
 
   /// [AudioStatus] name. Local to this device: not synced.
   final String audioStatus;
+
+  /// For a book from an Audiobookshelf server (D9): Cassette's ID for the
+  /// server, and the book's ID there. Null for the device's own books.
+  final String? serverId;
+  final String? serverItemId;
   const BookRow({
     required this.updatedAt,
     required this.updatedBy,
@@ -512,6 +564,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     required this.boxArtPrompt,
     this.fingerprint,
     required this.audioStatus,
+    this.serverId,
+    this.serverItemId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -540,6 +594,12 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       map['fingerprint'] = Variable<String>(fingerprint);
     }
     map['audio_status'] = Variable<String>(audioStatus);
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<String>(serverId);
+    }
+    if (!nullToAbsent || serverItemId != null) {
+      map['server_item_id'] = Variable<String>(serverItemId);
+    }
     return map;
   }
 
@@ -569,6 +629,12 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           ? const Value.absent()
           : Value(fingerprint),
       audioStatus: Value(audioStatus),
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
+      serverItemId: serverItemId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverItemId),
     );
   }
 
@@ -598,6 +664,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       boxArtPrompt: serializer.fromJson<String>(json['boxArtPrompt']),
       fingerprint: serializer.fromJson<String?>(json['fingerprint']),
       audioStatus: serializer.fromJson<String>(json['audioStatus']),
+      serverId: serializer.fromJson<String?>(json['serverId']),
+      serverItemId: serializer.fromJson<String?>(json['serverItemId']),
     );
   }
   @override
@@ -622,6 +690,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       'boxArtPrompt': serializer.toJson<String>(boxArtPrompt),
       'fingerprint': serializer.toJson<String?>(fingerprint),
       'audioStatus': serializer.toJson<String>(audioStatus),
+      'serverId': serializer.toJson<String?>(serverId),
+      'serverItemId': serializer.toJson<String?>(serverItemId),
     };
   }
 
@@ -644,6 +714,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     String? boxArtPrompt,
     Value<String?> fingerprint = const Value.absent(),
     String? audioStatus,
+    Value<String?> serverId = const Value.absent(),
+    Value<String?> serverItemId = const Value.absent(),
   }) => BookRow(
     updatedAt: updatedAt ?? this.updatedAt,
     updatedBy: updatedBy ?? this.updatedBy,
@@ -667,6 +739,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     boxArtPrompt: boxArtPrompt ?? this.boxArtPrompt,
     fingerprint: fingerprint.present ? fingerprint.value : this.fingerprint,
     audioStatus: audioStatus ?? this.audioStatus,
+    serverId: serverId.present ? serverId.value : this.serverId,
+    serverItemId: serverItemId.present ? serverItemId.value : this.serverItemId,
   );
   BookRow copyWithCompanion(BooksCompanion data) {
     return BookRow(
@@ -704,6 +778,10 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       audioStatus: data.audioStatus.present
           ? data.audioStatus.value
           : this.audioStatus,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      serverItemId: data.serverItemId.present
+          ? data.serverItemId.value
+          : this.serverItemId,
     );
   }
 
@@ -727,7 +805,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           ..write('customTextColorHex: $customTextColorHex, ')
           ..write('boxArtPrompt: $boxArtPrompt, ')
           ..write('fingerprint: $fingerprint, ')
-          ..write('audioStatus: $audioStatus')
+          ..write('audioStatus: $audioStatus, ')
+          ..write('serverId: $serverId, ')
+          ..write('serverItemId: $serverItemId')
           ..write(')'))
         .toString();
   }
@@ -752,6 +832,8 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     boxArtPrompt,
     fingerprint,
     audioStatus,
+    serverId,
+    serverItemId,
   );
   @override
   bool operator ==(Object other) =>
@@ -774,7 +856,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           other.customTextColorHex == this.customTextColorHex &&
           other.boxArtPrompt == this.boxArtPrompt &&
           other.fingerprint == this.fingerprint &&
-          other.audioStatus == this.audioStatus);
+          other.audioStatus == this.audioStatus &&
+          other.serverId == this.serverId &&
+          other.serverItemId == this.serverItemId);
 }
 
 class BooksCompanion extends UpdateCompanion<BookRow> {
@@ -796,6 +880,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
   final Value<String> boxArtPrompt;
   final Value<String?> fingerprint;
   final Value<String> audioStatus;
+  final Value<String?> serverId;
+  final Value<String?> serverItemId;
   final Value<int> rowid;
   const BooksCompanion({
     this.updatedAt = const Value.absent(),
@@ -816,6 +902,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.boxArtPrompt = const Value.absent(),
     this.fingerprint = const Value.absent(),
     this.audioStatus = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.serverItemId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -837,6 +925,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.boxArtPrompt = const Value.absent(),
     this.fingerprint = const Value.absent(),
     this.audioStatus = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.serverItemId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : updatedAt = Value(updatedAt),
        updatedBy = Value(updatedBy),
@@ -863,6 +953,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Expression<String>? boxArtPrompt,
     Expression<String>? fingerprint,
     Expression<String>? audioStatus,
+    Expression<String>? serverId,
+    Expression<String>? serverItemId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -885,6 +977,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       if (boxArtPrompt != null) 'box_art_prompt': boxArtPrompt,
       if (fingerprint != null) 'fingerprint': fingerprint,
       if (audioStatus != null) 'audio_status': audioStatus,
+      if (serverId != null) 'server_id': serverId,
+      if (serverItemId != null) 'server_item_id': serverItemId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -908,6 +1002,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Value<String>? boxArtPrompt,
     Value<String?>? fingerprint,
     Value<String>? audioStatus,
+    Value<String?>? serverId,
+    Value<String?>? serverItemId,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -929,6 +1025,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       boxArtPrompt: boxArtPrompt ?? this.boxArtPrompt,
       fingerprint: fingerprint ?? this.fingerprint,
       audioStatus: audioStatus ?? this.audioStatus,
+      serverId: serverId ?? this.serverId,
+      serverItemId: serverItemId ?? this.serverItemId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -990,6 +1088,12 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     if (audioStatus.present) {
       map['audio_status'] = Variable<String>(audioStatus.value);
     }
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    if (serverItemId.present) {
+      map['server_item_id'] = Variable<String>(serverItemId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1017,6 +1121,8 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
           ..write('boxArtPrompt: $boxArtPrompt, ')
           ..write('fingerprint: $fingerprint, ')
           ..write('audioStatus: $audioStatus, ')
+          ..write('serverId: $serverId, ')
+          ..write('serverItemId: $serverItemId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4495,6 +4601,8 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   Value<String> boxArtPrompt,
   Value<String?> fingerprint,
   Value<String> audioStatus,
+  Value<String?> serverId,
+  Value<String?> serverItemId,
   Value<int> rowid,
 });
 typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
@@ -4516,6 +4624,8 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<String> boxArtPrompt,
   Value<String?> fingerprint,
   Value<String> audioStatus,
+  Value<String?> serverId,
+  Value<String?> serverItemId,
   Value<int> rowid,
 });
 
@@ -4714,6 +4824,16 @@ class $$BooksTableFilterComposer
 
   ColumnFilters<String> get audioStatus => $composableBuilder(
     column: $table.audioStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverItemId => $composableBuilder(
+    column: $table.serverItemId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4941,6 +5061,16 @@ class $$BooksTableOrderingComposer
     column: $table.audioStatus,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverItemId => $composableBuilder(
+    column: $table.serverItemId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -5019,6 +5149,14 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get audioStatus => $composableBuilder(
     column: $table.audioStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serverId =>
+      $composableBuilder(column: $table.serverId, builder: (column) => column);
+
+  GeneratedColumn<String> get serverItemId => $composableBuilder(
+    column: $table.serverItemId,
     builder: (column) => column,
   );
 
@@ -5200,6 +5338,8 @@ class $$BooksTableTableManager
                 Value<String> boxArtPrompt = const Value.absent(),
                 Value<String?> fingerprint = const Value.absent(),
                 Value<String> audioStatus = const Value.absent(),
+                Value<String?> serverId = const Value.absent(),
+                Value<String?> serverItemId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 updatedAt: updatedAt,
@@ -5220,6 +5360,8 @@ class $$BooksTableTableManager
                 boxArtPrompt: boxArtPrompt,
                 fingerprint: fingerprint,
                 audioStatus: audioStatus,
+                serverId: serverId,
+                serverItemId: serverItemId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5242,6 +5384,8 @@ class $$BooksTableTableManager
                 Value<String> boxArtPrompt = const Value.absent(),
                 Value<String?> fingerprint = const Value.absent(),
                 Value<String> audioStatus = const Value.absent(),
+                Value<String?> serverId = const Value.absent(),
+                Value<String?> serverItemId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 updatedAt: updatedAt,
@@ -5262,6 +5406,8 @@ class $$BooksTableTableManager
                 boxArtPrompt: boxArtPrompt,
                 fingerprint: fingerprint,
                 audioStatus: audioStatus,
+                serverId: serverId,
+                serverItemId: serverItemId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

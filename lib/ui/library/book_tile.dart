@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
+import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../collections/add_to_collection.dart';
 import '../player/player_screen.dart';
@@ -61,6 +62,7 @@ class BookTile extends ConsumerWidget {
             maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: theme.colorScheme.onSurfaceVariant) : null),
         subtitle: Text([
           if (missing) 'No audio',
+          if (book.isFromServer) ref.watch(absServersProvider).where((s) => s.id == book.serverId).firstOrNull?.displayName ?? 'Server',
           book.author,
           if (book.duration > Duration.zero) formatDuration(book.duration),
         ].where((s) => s.isNotEmpty).join(' · ')),
@@ -76,6 +78,8 @@ class BookTile extends ConsumerWidget {
             if (context.mounted) await openPlayer(context);
           } on BookUnavailableException {
             if (context.mounted) await offerRelink(context, ref, book);
+          } on AbsException catch (e) {
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         },
       ),

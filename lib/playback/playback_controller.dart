@@ -12,6 +12,7 @@ import '../media/chapters/chapters.dart';
 import '../platform/native_files.dart';
 import 'book_chapters.dart';
 import 'book_timeline.dart';
+import 'server_playback.dart';
 import 'audio_handler.dart';
 
 /// The book's audio isn't on this device (deleted, or moved for a linked
@@ -39,6 +40,8 @@ class PlaybackController {
     DateTime Function()? now,
     this.saveInterval = const Duration(seconds: 5),
     this.native = const NativeFiles(),
+    this.server,
+    this.serverSyncInterval = const Duration(seconds: 15),
   }) : _now = now ?? DateTime.now {
     _subscriptions.add(handler.playingStream.listen(_onPlayingChanged));
     // Every play/pause/seek/speed change re-broadcasts the playback state;
@@ -47,7 +50,7 @@ class PlaybackController {
       _scheduleSave();
       _followChapters();
     }));
-    _lifecycle = AppLifecycleListener(onPause: saveNow, onHide: saveNow, onDetach: saveNow);
+    _lifecycle = AppLifecycleListener(onPause: saveNow, onHide: saveNow, onDetach: saveNow, onResume: () => checkServerPlace());
   }
 
   final BookPlayer handler;
@@ -57,6 +60,14 @@ class PlaybackController {
   final Duration saveInterval;
   final NativeFiles native;
   final DateTime Function() _now;
+
+  /// Where books from Audiobookshelf servers are opened and their place
+  /// kept (D9); null where there are none (tests).
+  final ServerPlayback? server;
+
+  /// How often a server book's place is sent while playing (Audiobookshelf's
+  /// own apps use 15 s), besides on pause.
+  final Duration serverSyncInterval;
 
   final _current = StreamController<Book?>.broadcast();
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -75,6 +86,18 @@ class PlaybackController {
   final sleepAt = ValueNotifier<DateTime?>(null);
   Timer? _sleepTimer;
 
+  /// A newer place for the loaded server book, from listening somewhere
+  /// else; the player offers to jump there. Null when there's none.
+  final serverPlace = ValueNotifier<Duration?>(null);
+
+  ServerListening? _session;
+  Timer? _serverTimer;
+  DateTime? _serverContact;
+
+  /// Listening time not yet reported to the server.
+  Duration _listened = Duration.zero;
+  DateTime? _playingSince;
+
   /// The book in the player, if any.
   Book? get currentBook => _book;
   Stream<Book?> get currentBookStream => _current.stream;
@@ -87,6 +110,8 @@ class PlaybackController {
       return;
     }
     await saveNow();
+    if (book.isFromServer) return _openFromServer(book, play: play);
+    await _closeServerSession();
 
     final files = [for (final f in await repo.getBookFiles(book.id)) await _locate(f)];
     final paths = [for (final f in files) store.audioFile(f)];
@@ -128,6 +153,144 @@ class PlaybackController {
     if (play) await handler.play();
   }
 
+  /// Streams a book from its server. Starts at the newer of the server's
+  /// place and this device's (a place saved here offline wins, and is
+  /// sent).
+  Future<void> _openFromServer(Book book, {required bool play}) async {
+    final server = this.server;
+    if (server == null) throw BookUnavailableException(book.title);
+    await _closeServerSession();
+    final session = await server.open(book);
+    final local = await repo.getProgress(book.id);
+    final remote = session.place;
+    var start = remote?.position ?? local?.position ?? Duration.zero;
+    if (local != null && (remote == null || local.listenedAt.isAfter(remote.savedAt))) start = local.position;
+    final total = session.fileDurations.fold(Duration.zero, (sum, d) => sum + d);
+    if (total > Duration.zero && start >= total - const Duration(seconds: 2)) start = Duration.zero;
+
+    final art = await repo.getArt(book.id);
+    final cover = art.where((a) => a.kind == ArtKind.cover).followedBy(art.where((a) => a.kind == ArtKind.embedded)).firstOrNull;
+    await handler.load(
+      PlayableBook(
+        id: book.id,
+        streams: session.streams,
+        fileDurations: session.fileDurations,
+        title: book.title,
+        author: book.author,
+        artUri: cover?.localPath == null ? null : store.artFile(cover!.localPath!).uri,
+      ),
+      startAt: start,
+    );
+    await handler.setSpeed(settings.playbackSpeed);
+    _session = session;
+    _serverContact = _now();
+    _listened = Duration.zero;
+    serverPlace.value = null;
+    _book = book.copyWith(lastInteracted: _now());
+    _lastSaved = start;
+    _current.add(_book);
+    chapters.value = session.chapters;
+    _followChapters();
+    settings.lastBookId = book.id;
+    await repo.saveBook(_book!);
+    unawaited(_pullServerBookmarks(book));
+    if (play) await handler.play();
+    // The player can already count as playing (the last book ran to its
+    // end), so starting this one isn't a change it reports; the syncing
+    // starts anyway.
+    if (handler.playing) _onPlayingChanged(true);
+  }
+
+  /// Adds the server's bookmarks this device doesn't have (by whole
+  /// second, which is how the server knows them).
+  Future<void> _pullServerBookmarks(Book book) async {
+    try {
+      final remote = await server!.bookmarks(book);
+      final local = await repo.watchBookmarks(book.id).first;
+      final have = {for (final b in local) b.time.inSeconds};
+      for (final (time, title) in remote) {
+        if (have.contains(time.inSeconds)) continue;
+        await repo.saveBookmark(Bookmark(id: LibraryRepository.newId(), bookId: book.id, time: time, label: title.isEmpty ? bookmarkTime(time) : title));
+      }
+    } catch (_) {
+      // Not reachable now; next time.
+    }
+  }
+
+  /// Sends the server book's place, and the listening time since last.
+  Future<void> _syncServer({bool close = false}) async {
+    final book = _book, session = _session;
+    if (book == null || session == null || server == null) return;
+    if (close) _session = null;
+    final listened = _takeListened();
+    try {
+      await server!.sync(book, session, position: handler.position, listened: listened, close: close);
+      _serverContact = _now();
+    } catch (_) {
+      // Unreachable: the place is still saved here, and sent when the
+      // book is next opened (the newer place wins).
+      _listened += listened;
+    }
+  }
+
+  Duration _takeListened() {
+    var listened = _listened;
+    if (_playingSince case final since?) {
+      listened += _now().difference(since);
+      _playingSince = handler.playing ? _now() : null;
+    }
+    _listened = Duration.zero;
+    return listened;
+  }
+
+  Future<void> _closeServerSession() async {
+    _serverTimer?.cancel();
+    _serverTimer = null;
+    if (_session != null) await _syncServer(close: true);
+    _playingSince = null;
+    serverPlace.value = null;
+  }
+
+  /// After the app comes back: whether the server book's place moved on
+  /// elsewhere (Audiobookshelf's own app, another device). Only offered
+  /// while paused, so playback is never yanked away.
+  Future<void> checkServerPlace() async {
+    final book = _book;
+    if (book == null || _session == null || server == null || handler.playing) return;
+    try {
+      final place = await server!.place(book);
+      final contact = _serverContact;
+      if (place == null || (contact != null && !place.savedAt.isAfter(contact))) return;
+      if ((place.position - handler.position).abs() > const Duration(seconds: 30)) serverPlace.value = place.position;
+    } catch (_) {}
+  }
+
+  /// Takes the newer place the server offered.
+  Future<void> jumpToServerPlace() async {
+    final to = serverPlace.value;
+    serverPlace.value = null;
+    if (to != null) await handler.seek(to);
+  }
+
+  /// Before playing a server book again after a long pause: its session
+  /// may have closed (after 36 h, or when the server restarted), and its
+  /// stream addresses with it, so a new one is opened at the same place.
+  Future<void> _refreshServerSession() async {
+    final book = _book, contact = _serverContact;
+    if (book == null || _session == null || contact == null) return;
+    if (_now().difference(contact) < const Duration(minutes: 30)) return;
+    final at = handler.position;
+    await saveNow();
+    _session = null;
+    final session = await server!.open(book);
+    await handler.load(
+      PlayableBook(id: book.id, streams: session.streams, fileDurations: session.fileDurations, title: book.title, author: book.author),
+      startAt: at,
+    );
+    _session = session;
+    _serverContact = _now();
+  }
+
   /// For a linked file on macOS: gets sandbox access back from its
   /// bookmark, and follows the file if it was moved or renamed (saving
   /// the new path, and a fresh bookmark when the old one went stale).
@@ -159,6 +322,9 @@ class PlaybackController {
       await open(book, play: false);
     } on BookUnavailableException {
       settings.lastBookId = null;
+    } catch (_) {
+      // A server book whose server can't be reached now: it stays the
+      // last book, for when it can.
     }
   }
 
@@ -215,8 +381,25 @@ class PlaybackController {
       note: note.trim(),
     );
     await repo.saveBookmark(bookmark);
+    if (book.isFromServer) unawaited(server?.addBookmark(book, bookmark).catchError((Object _) {}));
     return bookmark;
   }
+
+  /// Saves a changed bookmark (label, color, note); a server book's
+  /// server gets the new label.
+  Future<void> updateBookmark(Bookmark bookmark) async {
+    await repo.saveBookmark(bookmark);
+    final book = await _bookOf(bookmark);
+    if (book != null && book.isFromServer) unawaited(server?.renameBookmark(book, bookmark).catchError((Object _) {}));
+  }
+
+  Future<void> deleteBookmark(Bookmark bookmark) async {
+    await repo.deleteBookmark(bookmark.id);
+    final book = await _bookOf(bookmark);
+    if (book != null && book.isFromServer) unawaited(server?.deleteBookmark(book, bookmark).catchError((Object _) {}));
+  }
+
+  Future<Book?> _bookOf(Bookmark b) async => _book?.id == b.bookId ? _book : await repo.getBook(b.bookId);
 
   Future<void> nextChapter() async {
     final to = nextChapterStart(chapters.value, handler.position);
@@ -254,7 +437,9 @@ class PlaybackController {
 
   Future<void> togglePlay() async {
     if (_book == null) return;
-    handler.playing ? await handler.pause() : await handler.play();
+    if (handler.playing) return handler.pause();
+    await _refreshServerSession();
+    await handler.play();
   }
 
   Future<void> skipForward() => handler.fastForward();
@@ -264,6 +449,7 @@ class PlaybackController {
   /// Stops and unloads [bookId] if it's the one playing (before removing it).
   Future<void> closeIfCurrent(String bookId) async {
     if (_book?.id != bookId) return;
+    await _closeServerSession();
     _periodic?.cancel();
     _debounce?.cancel();
     _chapterTimer?.cancel();
@@ -295,6 +481,18 @@ class PlaybackController {
     _periodic?.cancel();
     _periodic = playing ? Timer.periodic(saveInterval, (_) => saveNow()) : null;
     if (!playing) saveNow();
+    if (_session == null) return;
+    // Counts listening time, and keeps the server's place current.
+    if (playing) {
+      _playingSince ??= _now();
+      serverPlace.value = null;
+    } else if (_playingSince != null) {
+      _listened += _now().difference(_playingSince!);
+      _playingSince = null;
+    }
+    _serverTimer?.cancel();
+    _serverTimer = playing ? Timer.periodic(serverSyncInterval, (_) => _syncServer()) : null;
+    if (!playing) _syncServer();
   }
 
   void _scheduleSave() {
@@ -308,6 +506,7 @@ class PlaybackController {
     _chapterTimer?.cancel();
     _periodic?.cancel();
     _debounce?.cancel();
+    _serverTimer?.cancel();
     _lifecycle.dispose();
     for (final s in _subscriptions) {
       await s.cancel();

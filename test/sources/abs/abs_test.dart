@@ -187,6 +187,18 @@ void main() {
       expect(again.duration.inMilliseconds, b.duration.inMilliseconds);
     });
 
+    test('a play session streams from the session\'s public addresses, with chapters and the place', () {
+      final s = AbsSession.fromJson(fixture('play_session'), Uri.parse('http://nas.local:13378'))!;
+      expect(s.direct, isTrue);
+      expect(s.tracks.map((u) => u.toString()), [
+        for (var i = 1; i <= 3; i++) 'http://nas.local:13378/public/session/${s.id}/track/$i',
+      ]);
+      expect(s.trackDurations.map((d) => d.inMilliseconds), [3733, 3792, 3792]);
+      expect(s.chapters.map((c) => c.$1), ['Part 01', 'Part 02', 'Part 03']);
+      expect(s.chapters[1].$2.inMilliseconds, 3733);
+      expect(AbsSession.fromJson(fixture('play_session'), Uri.parse('https://x.com/abs'))!.tracks.first.path, startsWith('/abs/public/session/'));
+    });
+
     test('series names with and without numbers', () {
       expect(parseSeriesName('Lighthouse Keepers #2'), ('Lighthouse Keepers', '2'));
       expect(parseSeriesName('The Expanse #1.5'), ('The Expanse', '1.5'));

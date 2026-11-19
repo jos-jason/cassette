@@ -36,6 +36,16 @@ class LibraryRepository {
     return row == null ? null : _bookFromRow(row);
   }
 
+  /// The library's copy of a book on an Audiobookshelf server, if it was
+  /// started (or added) here.
+  Future<Book?> findServerBook(String serverId, String itemId) async {
+    final row = await (_db.select(_db.books)
+          ..where((b) => b.serverId.equals(serverId) & b.serverItemId.equals(itemId) & b.deleted.equals(false))
+          ..limit(1))
+        .getSingleOrNull();
+    return row == null ? null : _bookFromRow(row);
+  }
+
   Future<Book?> findByFingerprint(String fingerprint) async {
     final row = await (_db.select(_db.books)
           ..where((b) => b.fingerprint.equals(fingerprint) & b.deleted.equals(false))
@@ -63,6 +73,8 @@ class LibraryRepository {
       boxArtPrompt: Value(book.boxArtPrompt),
       fingerprint: Value(book.fingerprint),
       audioStatus: Value(book.audioStatus.name),
+      serverId: Value(book.serverId),
+      serverItemId: Value(book.serverItemId),
       updatedAt: stamp,
       updatedBy: _clock.deviceId,
       deleted: const Value(false),
@@ -444,6 +456,8 @@ class LibraryRepository {
         boxArtPrompt: r.boxArtPrompt,
         fingerprint: r.fingerprint,
         audioStatus: AudioStatus.values.asNameMap()[r.audioStatus] ?? AudioStatus.local,
+        serverId: r.serverId,
+        serverItemId: r.serverItemId,
       );
 
   static BookFile _bookFileFromRow(BookFileRow r) => BookFile(
