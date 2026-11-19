@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
+import '../../sources/abs/abs_providers.dart';
 import '../collections/add_to_collection.dart';
 import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
 import 'import_flow.dart';
 import 'relink_flow.dart';
+import 'server_shelf.dart';
 
 /// A book in a list: cover, title, author and length. Tap to play; ⋮ or a
 /// long press for its actions (the Swift app's context menu).
@@ -30,6 +32,15 @@ class BookTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final inCollection = collectionId != null;
     final missing = ref.watch(isMissingProvider(book.id));
+    // A book on an Audiobookshelf server, shown but not in this library.
+    if (parseServerBookId(book.id) != null) {
+      return ListTile(
+        leading: BookCover(file: cover, size: 48),
+        title: Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text([book.author, if (book.duration > Duration.zero) formatDuration(book.duration)].where((s) => s.isNotEmpty).join(' · ')),
+        onTap: () => showServerBookSheet(context, book),
+      );
+    }
     return Dismissible(
       key: ValueKey('${collectionId ?? 'library'}/${book.id}'),
       direction: DismissDirection.endToStart,

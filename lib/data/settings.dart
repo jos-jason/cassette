@@ -82,6 +82,15 @@ class Settings {
   set lastBookId(String? v) => v == null ? _prefs.remove(_lastBookKey) : _prefs.setString(_lastBookKey, v);
 
   // Key names match the Swift app's UserDefaults keys where one existed.
+  /// The library shown: null for the books on this device, or
+  /// `<server id>/<library id>` for an Audiobookshelf library.
+  String? get librarySource => _prefs.getString(_sourceKey);
+  set librarySource(String? v) => v == null ? _prefs.remove(_sourceKey) : _prefs.setString(_sourceKey, v);
+
+  /// For stores that keep their own keys here (the Audiobookshelf servers).
+  SharedPreferences get prefs => _prefs;
+
+  static const _sourceKey = 'library_source';
   static const _deviceIdKey = 'device_id';
   static const _legacySettingsKey = 'legacy_settings_copied';
   static const _legacyAttemptsKey = 'legacy_attempts';

@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
+import '../../sources/abs/abs_providers.dart';
 import '../cassette/cover_colors.dart';
 import '../player/player_screen.dart';
 import 'book_tile.dart';
 import 'relink_flow.dart';
+import 'server_shelf.dart';
 
 /// A book as a cassette box seen side-on, as the Swift app's
 /// CassetteSpineView: an outer box with depth lines at the corners, and an
@@ -42,7 +44,10 @@ class CassetteSpine extends ConsumerWidget {
     final background = _hex(book.customColorHex) ?? fromCover?.background ?? CoverColors.fallback.background;
     final missing = ref.watch(isMissingProvider(book.id));
 
+    final onServer = parseServerBookId(book.id) != null;
+
     Future<void> open({required bool play}) async {
+      if (onServer) return showServerBookSheet(context, book);
       if (missing) return offerRelink(context, ref, book);
       try {
         await ref.read(playbackControllerProvider).open(book, play: play);
@@ -91,7 +96,7 @@ class CassetteSpine extends ConsumerWidget {
       label: [book.title, if (book.author.isNotEmpty) 'by ${book.author}', if (missing) 'no audio'].join(', '),
       child: GestureDetector(
         onTap: () => open(play: false),
-        onLongPress: () => showBookMenu(context, ref, book, collectionId: collectionId),
+        onLongPress: () => onServer ? showServerBookSheet(context, book) : showBookMenu(context, ref, book, collectionId: collectionId),
         child: Stack(children: [
           CustomPaint(
             foregroundPainter: SpineDepthLines(lineColor),

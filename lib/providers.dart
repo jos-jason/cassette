@@ -20,6 +20,7 @@ import 'library/legacy/legacy_migration.dart';
 import 'library/relink.dart';
 import 'playback/audio_handler.dart';
 import 'playback/playback_controller.dart';
+import 'sources/abs/abs_providers.dart';
 import 'sync/engine/clock.dart';
 import 'ui/cassette/cover_colors.dart';
 import 'ui/cassette/cover_images.dart';
@@ -63,6 +64,12 @@ final artProvider = StreamProvider<Map<String, List<BookArt>>>(
 /// The picture to show for a book: a user-chosen cover over the one found
 /// at import.
 final coverFileProvider = Provider.family<File?, String>((ref, bookId) {
+  // A book on an Audiobookshelf server: its cover from there.
+  if (parseServerBookId(bookId) case (final serverId, final itemId)) {
+    final b = ref.watch(absBookIndexProvider)[bookId];
+    if (b == null || !b.hasCover) return null;
+    return ref.watch(absCoverProvider((serverId, itemId, b.updatedAt.millisecondsSinceEpoch))).value;
+  }
   final art = ref.watch(artProvider).value?[bookId] ?? const [];
   for (final kind in [ArtKind.cover, ArtKind.embedded]) {
     for (final a in art) {

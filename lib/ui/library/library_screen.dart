@@ -5,11 +5,13 @@ import '../../domain/models.dart';
 import '../../domain/sorting.dart';
 import '../../playback/spike/playback_spike_screen.dart';
 import '../../providers.dart';
+import '../../sources/abs/abs_providers.dart';
 import '../cassette/spike/cassette_spike_screen.dart';
 import 'book_tile.dart';
 import 'cassette_spine.dart';
 import 'import_flow.dart';
 import 'relink_flow.dart';
+import 'server_shelf.dart';
 
 /// The Library tab: every book in the chosen sort order.
 class LibraryScreen extends ConsumerWidget {
@@ -19,10 +21,13 @@ class LibraryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final books = ref.watch(sortedBooksProvider);
     final sort = ref.watch(sortOptionProvider);
+    final source = ref.watch(librarySourceProvider);
+    final spines = !ref.watch(libraryLookProvider).simple;
+    Widget list(List<Book> books) => _BookList(books: books, bySeries: sort == BookSortOption.series, spines: spines);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Cassette'),
+        title: const LibrarySourceButton(),
         actions: [
           const _AddButton(),
           IconButton(
@@ -49,16 +54,16 @@ class LibraryScreen extends ConsumerWidget {
                 PopupMenuItem(value: option, child: Text(option.displayName)),
             ],
           ),
-          if (books.value?.isNotEmpty ?? false) _LibraryMenu(books: books.value!),
+          if (source == null && (books.value?.isNotEmpty ?? false)) _LibraryMenu(books: books.value!),
         ],
       ),
-      body: books.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Could not load the library: $e')),
-        data: (books) => books.isEmpty
-            ? const _EmptyLibrary()
-            : _BookList(books: books, bySeries: sort == BookSortOption.series, spines: !ref.watch(libraryLookProvider).simple),
-      ),
+      body: source != null
+          ? ServerShelf(key: ValueKey(source), source: source, builder: list)
+          : books.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Could not load the library: $e')),
+              data: (books) => books.isEmpty ? const _EmptyLibrary() : list(books),
+            ),
     );
   }
 }
