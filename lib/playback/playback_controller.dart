@@ -120,7 +120,7 @@ class PlaybackController {
       // A download whose files went: back to streaming.
       if (book.isFromServer) {
         final streaming = book.copyWith(audioStatus: AudioStatus.remoteOnly);
-        await repo.saveBook(streaming);
+        await repo.updateBook(book.id, (b) => b.copyWith(audioStatus: AudioStatus.remoteOnly));
         return _openFromServer(streaming, play: play);
       }
       throw BookUnavailableException(book.title);
@@ -169,9 +169,9 @@ class PlaybackController {
     settings.lastBookId = book.id;
 
     // Playing a book makes it "recent", as in the Swift app.
-    final touched = book.copyWith(lastInteracted: _now());
-    _book = touched;
-    await repo.saveBook(touched);
+    final now = _now();
+    _book = book.copyWith(lastInteracted: now);
+    await repo.updateBook(book.id, (b) => b.copyWith(lastInteracted: now));
     serverPlace.value = null;
     if (book.isFromServer) unawaited(_pullServerBookmarks(book));
 
@@ -215,13 +215,14 @@ class PlaybackController {
     _serverContact = _now();
     _listened = Duration.zero;
     serverPlace.value = null;
-    _book = book.copyWith(lastInteracted: _now());
+    final now = _now();
+    _book = book.copyWith(lastInteracted: now);
     _lastSaved = start;
     _current.add(_book);
     chapters.value = session.chapters;
     _followChapters();
     settings.lastBookId = book.id;
-    await repo.saveBook(_book!);
+    await repo.updateBook(book.id, (b) => b.copyWith(lastInteracted: now));
     unawaited(_pullServerBookmarks(book));
     if (play) await handler.play();
     // The player can already count as playing (the last book ran to its

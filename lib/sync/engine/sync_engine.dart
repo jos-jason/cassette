@@ -1,0 +1,118 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../data/database.dart';
+import '../../data/library_repository.dart';
+import 'backend.dart';
+import 'change.dart';
+import 'clock.dart';
+import 'entities.dart';
+import 'hlc.dart';
+import 'records.dart';
+
+/// What one [SyncEngine.sync] did.
+class SyncReport {
+  const SyncReport({required this.sent, required this.received, required this.applied});
+
+  /// Changes sent from this device.
+  final int sent;
+
+  /// Changes fetched, this device's own included.
+  final int received;
+
+  /// Fetched changes that changed something here.
+  final int applied;
+
+  @override
+  String toString() => 'SyncReport(sent $sent, received $received, applied $applied)';
+}
+
+/// Sends this device's changes and merges everyone else's (plan §3).
+/// When to run it, and showing how it went, come in the next slice.
+class SyncEngine {
+  SyncEngine({required CassetteDatabase db, required this.repo, required this.clock, required this.backend})
+      : _db = db,
+        _records = SyncRecords(db);
+
+  final CassetteDatabase _db;
+  final LibraryRepository repo;
+  final SyncClock clock;
+  final SyncRecords _records;
+  final SyncBackend backend;
+
+  static const _batch = 500;
+  Future<SyncReport>? _running;
+
+  /// Pushes, then pulls. Calls made while one is running share it.
+  Future<SyncReport> sync() => _running ??= _sync().whenComplete(() => _running = null);
+
+  Future<SyncReport> _sync() async {
+    await repo.ensureClock();
+    final sent = await _push();
+    final (received, applied) = await _pull();
+    return SyncReport(sent: sent, received: received, applied: applied);
+  }
+
+  /// The change log's changes as they'll be sent: only synced fields, and
+  /// nothing the Audiobookshelf server keeps for its books (D9).
+  Future<List<Change>> outgoing(List<ChangeRow> rows) async {
+    final out = <Change>[];
+    for (final r in rows) {
+      final e = syncEntityByName[r.entity];
+      if (e == null) continue;
+      final payload = jsonDecode(r.payload) as Map<String, Object?>;
+      final fields = {
+        for (final MapEntry(:key, :value) in payload.entries)
+          if (key == deletedField || e.field(key) != null) key: value,
+      };
+      if (fields.isEmpty) continue;
+      if (e.keptByServer && await _records.isKeptByServer(e, r.entityId, fields)) continue;
+      out.add(Change(entity: r.entity, id: r.entityId, hlc: Hlc.parse(r.hlc), fields: fields));
+    }
+    return out;
+  }
+
+  Future<int> _push() async {
+    var sent = 0;
+    while (true) {
+      final rows = await (_db.select(_db.changeLog)
+            ..orderBy([(c) => OrderingTerm.asc(c.seq)])
+            ..limit(_batch))
+          .get();
+      if (rows.isEmpty) return sent;
+      final changes = await outgoing(rows);
+      if (changes.isNotEmpty) await backend.push(changes);
+      sent += changes.length;
+      // Only what was sent: anything logged meanwhile has a later seq.
+      await (_db.delete(_db.changeLog)..where((c) => c.seq.isSmallerOrEqualValue(rows.last.seq))).go();
+    }
+  }
+
+  String get _cursorKey => 'pull:${backend.id}';
+
+  Future<(int, int)> _pull() async {
+    var received = 0, applied = 0;
+    var cursor = (await (_db.select(_db.syncState)..where((s) => s.key.equals(_cursorKey))).getSingleOrNull())?.value;
+    while (true) {
+      final page = await backend.pull(cursor, limit: _batch);
+      await _db.transaction(() async {
+        for (final c in page.changes) {
+          try {
+            clock.observe(c.hlc);
+          } on ClockDriftException {
+            // Another device's clock is far ahead: still merge its change
+            // (it sorts by its own time), but don't follow that clock.
+          }
+          if (await _records.apply(c)) applied++;
+        }
+        if (page.cursor case final next?) {
+          await _db.into(_db.syncState).insertOnConflictUpdate(SyncStateCompanion.insert(key: _cursorKey, value: next));
+        }
+      });
+      received += page.changes.length;
+      cursor = page.cursor;
+      if (!page.more) return (received, applied);
+    }
+  }
+}

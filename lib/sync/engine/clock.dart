@@ -16,4 +16,13 @@ class SyncClock {
   Hlc tick() => _last = _last.send(_now());
 
   void observe(Hlc remote) => _last = _last.receive(remote, _now());
+
+  /// Moves past [stored], a timestamp saved earlier (by this device or
+  /// another), without the drift check: what's already stored is kept
+  /// in order even if this device's time has gone backwards.
+  void catchUp(Hlc stored) {
+    if (stored.millis > _last.millis || (stored.millis == _last.millis && stored.counter > _last.counter)) {
+      _last = Hlc(stored.millis, stored.counter, deviceId);
+    }
+  }
 }

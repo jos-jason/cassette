@@ -2,6 +2,8 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../sync/engine/records.dart';
+
 part 'database.g.dart';
 
 /// Columns every synced table carries (plan §2).
@@ -161,12 +163,38 @@ class ChangeLog extends Table {
   TextColumn get hlc => text()();
 }
 
-@DriftDatabase(tables: [Books, BookFiles, ProgressEntries, Bookmarks, Groups, GroupBooks, Art, ChangeLog])
+/// The clock of the change that last set each synced field of each
+/// record, so changes merge field by field (plan §3). For `deleted`,
+/// [value] keeps what that change said ('1' or '0'): whether a record is
+/// deleted also depends on what changed after.
+@DataClassName('FieldClockRow')
+class FieldClocks extends Table {
+  TextColumn get entity => text()();
+  TextColumn get entityId => text()();
+  TextColumn get field => text()();
+  TextColumn get hlc => text()();
+  TextColumn get value => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {entity, entityId, field};
+}
+
+/// The sync engine's own notes (where each backend's pull got to).
+@DataClassName('SyncStateRow')
+class SyncState extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Books, BookFiles, ProgressEntries, Bookmarks, Groups, GroupBooks, Art, ChangeLog, FieldClocks, SyncState])
 class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -178,6 +206,13 @@ class CassetteDatabase extends _$CassetteDatabase {
             await m.addColumn(books, books.serverItemId);
           }
           if (from < 5) await m.addColumn(books, books.serverDetails);
+          if (from < 6) {
+            await m.createTable(fieldClocks);
+            await m.createTable(syncState);
+            // Nothing was ever sent, and the old log held whole records
+            // with dates in another form: start it again from what's here.
+            await SyncRecords(this).rebuildLog();
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

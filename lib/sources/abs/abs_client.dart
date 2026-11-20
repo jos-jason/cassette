@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -68,6 +69,17 @@ bool isLocalHost(String host) {
 /// [onTokens] to be saved (the old refresh token stops working), and the
 /// request is sent again. Several requests failing at once share one
 /// refresh.
+/// The ID Cassette gives an account on a server: the same on every
+/// device that signs in to it, so its books are the same books when the
+/// library syncs, whatever address each device uses. Built from the
+/// server's ID for the account, which is a UUID on every server since
+/// 2.3; older ones used short IDs like "root", so the address goes in too.
+String stableServerId(Uri address, String userId) {
+  if (userId.isEmpty) return const Uuid().v4();
+  final key = userId.length >= 32 ? 'abs-user:$userId' : 'abs-user:${address.toString().toLowerCase()}|$userId';
+  return sha256.convert(utf8.encode(key)).toString().substring(0, 24);
+}
+
 class AbsClient {
   AbsClient(this.server, AbsTokens tokens, {http.Client? client, this.onTokens, this.timeout = const Duration(seconds: 20)})
       : _tokens = tokens,
@@ -135,11 +147,12 @@ class AbsClient {
     if (access == null) throw AbsException('$host didn\'t sign Cassette in.');
     final settings = j is Map && j['serverSettings'] is Map ? j['serverSettings'] as Map : const {};
     final permissions = user['permissions'] is Map ? user['permissions'] as Map : const {};
+    final userId = user['id'] as String? ?? '';
     final server = AbsServer(
-      id: id ?? const Uuid().v4(),
+      id: id ?? stableServerId(base, userId),
       url: base.toString(),
       username: user['username'] as String? ?? username,
-      userId: user['id'] as String? ?? '',
+      userId: userId,
       serverVersion: (settings['version'] ?? status['serverVersion']) as String? ?? '',
       canDownload: permissions['download'] != false,
     );

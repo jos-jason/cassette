@@ -1,24 +1,53 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/models.dart';
 import '../sync/engine/clock.dart';
+import '../sync/engine/entities.dart';
+import '../sync/engine/hlc.dart';
+import '../sync/engine/records.dart';
 import 'database.dart';
 
 /// Reads and writes the library. The only code that touches the database
 /// tables directly; the UI and player work with domain models.
 ///
-/// Every write is stamped with the device's [SyncClock] and recorded in the
-/// change log, so the sync engine (Phase 6) has everything it needs.
-/// Deletes are tombstones; reads skip deleted rows.
+/// Every write is stamped with the device's [SyncClock], and the synced
+/// fields it changed go into the change log with that clock, for the
+/// sync engine. Deletes are tombstones; reads skip deleted rows.
 class LibraryRepository {
-  LibraryRepository(this._db, this._clock);
+  LibraryRepository(this._db, this._clock) : _records = SyncRecords(_db);
 
   final CassetteDatabase _db;
   final SyncClock _clock;
+  final SyncRecords _records;
   static const _uuid = Uuid();
+  Future<void>? _clockReady;
+
+  /// Moves the clock past every change already stored, so it never goes
+  /// backwards across restarts (or when this device's time does).
+  Future<void> ensureClock() => _clockReady ??= () async {
+        final row = await _db.customSelect(
+          'SELECT MAX(h) AS h FROM ('
+          '${syncEntities.map((e) => 'SELECT MAX(updated_at) AS h FROM "${e.table}"').join(' UNION ALL ')}'
+          ' UNION ALL SELECT MAX(hlc) AS h FROM field_clocks)',
+        ).getSingleOrNull();
+        final h = row?.data['h'] as String?;
+        if (h != null && h.isNotEmpty) _clock.catchUp(Hlc.parse(h));
+      }();
+
+  Future<Hlc> _stamp() async {
+    await ensureClock();
+    return _clock.tick();
+  }
+
+  /// Runs [write] on one record and logs what it changed.
+  Future<void> _tracked(String entity, String id, Hlc stamp, Future<void> Function() write) async {
+    final e = syncEntityByName[entity]!;
+    final before = await _records.read(e, id);
+    await write();
+    final after = await _records.read(e, id);
+    if (after != null) await _records.logLocal(e, id, before, after, stamp);
+  }
 
   static String newId() => _uuid.v4();
 
@@ -56,7 +85,8 @@ class LibraryRepository {
 
   /// Inserts or replaces [book].
   Future<void> saveBook(Book book) async {
-    final stamp = _clock.tick().toString();
+    final hlc = await _stamp();
+    final stamp = hlc.toString();
     final row = BooksCompanion.insert(
       id: book.id,
       title: book.title,
@@ -80,23 +110,19 @@ class LibraryRepository {
       updatedBy: _clock.deviceId,
       deleted: const Value(false),
     );
-    await _db.transaction(() async {
-      await _db.into(_db.books).insertOnConflictUpdate(row);
-      await _log('book', book.id, stamp, {
-        'title': book.title,
-        'subtitle': book.subtitle,
-        'author': book.author,
-        'series': book.series,
-        'bookNumber': book.bookNumber,
-        'genre': book.genre,
-        'durationMs': book.duration.inMilliseconds,
-        'dateAdded': book.dateAdded.toIso8601String(),
-        'lastInteracted': book.lastInteracted.toIso8601String(),
-        'customColorHex': book.customColorHex,
-        'customTextColorHex': book.customTextColorHex,
-        'boxArtPrompt': book.boxArtPrompt,
-        'fingerprint': book.fingerprint,
-      });
+    await _db.transaction(() => _tracked('book', book.id, hlc, () => _db.into(_db.books).insertOnConflictUpdate(row)));
+  }
+
+  /// Changes a book as it is now, rather than as some screen last read
+  /// it, so a change that arrived meanwhile (from another device, or the
+  /// server) isn't put back. Does nothing when the book is gone.
+  Future<Book?> updateBook(String id, Book Function(Book current) change) async {
+    return _db.transaction(() async {
+      final current = await getBook(id);
+      if (current == null) return null;
+      final updated = change(current);
+      await saveBook(updated);
+      return updated;
     });
   }
 
@@ -114,42 +140,49 @@ class LibraryRepository {
     }
   }
 
-  /// Tombstones the book and its bookmarks, progress and memberships.
+  /// Tombstones the book and its files, pictures, bookmarks, progress
+  /// and memberships, each logged so the deletion syncs record by record.
   Future<void> deleteBook(String id) async {
-    final stamp = _clock.tick().toString();
-    final tomb = (updatedAt: stamp, updatedBy: _clock.deviceId);
+    final hlc = await _stamp();
+    final tomb = (updatedAt: hlc.toString(), updatedBy: _clock.deviceId);
     await _db.transaction(() async {
-      await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(BooksCompanion(
-          deleted: const Value(true),
-          updatedAt: Value(tomb.updatedAt),
-          updatedBy: Value(tomb.updatedBy)));
-      await (_db.update(_db.bookmarks)..where((b) => b.bookId.equals(id))).write(
-          BookmarksCompanion(
-              deleted: const Value(true),
-              updatedAt: Value(tomb.updatedAt),
-              updatedBy: Value(tomb.updatedBy)));
-      await (_db.update(_db.bookFiles)..where((f) => f.bookId.equals(id))).write(BookFilesCompanion(
-          deleted: const Value(true), updatedAt: Value(tomb.updatedAt), updatedBy: Value(tomb.updatedBy)));
-      await (_db.update(_db.art)..where((a) => a.bookId.equals(id))).write(ArtCompanion(
-          deleted: const Value(true), updatedAt: Value(tomb.updatedAt), updatedBy: Value(tomb.updatedBy)));
-      await (_db.update(_db.groupBooks)..where((g) => g.bookId.equals(id))).write(
-          GroupBooksCompanion(
-              deleted: const Value(true),
-              updatedAt: Value(tomb.updatedAt),
-              updatedBy: Value(tomb.updatedBy)));
-      await _log('book', id, stamp, {'deleted': true});
+      final live = <(String, String)>[
+        for (final r in await (_db.select(_db.bookmarks)..where((b) => b.bookId.equals(id) & b.deleted.equals(false))).get()) ('bookmark', r.id),
+        for (final r in await (_db.select(_db.bookFiles)..where((f) => f.bookId.equals(id) & f.deleted.equals(false))).get()) ('bookFile', r.id),
+        for (final r in await (_db.select(_db.art)..where((a) => a.bookId.equals(id) & a.deleted.equals(false))).get()) ('art', '$id/${r.kind}'),
+        for (final r in await (_db.select(_db.groupBooks)..where((g) => g.bookId.equals(id) & g.deleted.equals(false))).get()) ('groupBook', '${r.groupId}/$id'),
+        for (final r in await (_db.select(_db.progressEntries)..where((p) => p.bookId.equals(id) & p.deleted.equals(false))).get()) ('progress', r.bookId),
+      ];
+      for (final (entity, childId) in live) {
+        await _tracked(entity, childId, hlc, () => _tombstone(syncEntityByName[entity]!, childId, tomb));
+      }
+      await _tracked('book', id, hlc, () => _tombstone(syncEntityByName['book']!, id, tomb));
     });
   }
 
+  Future<void> _tombstone(SyncEntity e, String id, ({String updatedAt, String updatedBy}) tomb) => _db.customUpdate(
+        'UPDATE "${e.table}" SET deleted = 1, updated_at = ?, updated_by = ? WHERE ${e.keyColumns.map((c) => '"$c" = ?').join(' AND ')}',
+        variables: [Variable<String>(tomb.updatedAt), Variable<String>(tomb.updatedBy), for (final k in e.keyOf(id)) Variable<String>(k)],
+        updates: {_db.allTables.firstWhere((t) => t.actualTableName == e.table)},
+      );
+
   // MARK: Book files
 
-  /// Replaces [bookId]'s files with [files].
+  /// Replaces [bookId]'s files with [files]. Files no longer there are
+  /// tombstoned, so the change syncs.
   Future<void> saveBookFiles(String bookId, List<BookFile> files) async {
-    final stamp = _clock.tick().toString();
+    final hlc = await _stamp();
+    final stamp = hlc.toString();
     await _db.transaction(() async {
-      await (_db.delete(_db.bookFiles)..where((f) => f.bookId.equals(bookId))).go();
+      final keep = {for (final f in files) f.id};
+      final old = await (_db.select(_db.bookFiles)..where((f) => f.bookId.equals(bookId) & f.deleted.equals(false))).get();
+      for (final r in old) {
+        if (!keep.contains(r.id)) {
+          await _tracked('bookFile', r.id, hlc, () => _tombstone(syncEntityByName['bookFile']!, r.id, (updatedAt: stamp, updatedBy: _clock.deviceId)));
+        }
+      }
       for (final f in files) {
-        await _db.into(_db.bookFiles).insert(BookFilesCompanion.insert(
+        await _tracked('bookFile', f.id, hlc, () => _db.into(_db.bookFiles).insertOnConflictUpdate(BookFilesCompanion.insert(
               id: f.id,
               bookId: bookId,
               ordinal: f.ordinal,
@@ -164,16 +197,7 @@ class LibraryRepository {
               updatedAt: stamp,
               updatedBy: _clock.deviceId,
               deleted: const Value(false),
-            ));
-        await _log('bookFile', f.id, stamp, {
-          'bookId': bookId,
-          'ordinal': f.ordinal,
-          'sizeBytes': f.sizeBytes,
-          'durationMs': f.duration.inMilliseconds,
-          'sha256': f.sha256,
-          'fileName': f.fileName,
-          'title': f.title,
-        });
+            )));
       }
     });
   }
@@ -212,9 +236,9 @@ class LibraryRepository {
   // MARK: Art
 
   Future<void> saveArt(BookArt art) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await _db.into(_db.art).insertOnConflictUpdate(ArtCompanion.insert(
+    final hlc = await _stamp();
+    final stamp = hlc.toString();
+    await _db.transaction(() => _tracked('art', '${art.bookId}/${art.kind.name}', hlc, () => _db.into(_db.art).insertOnConflictUpdate(ArtCompanion.insert(
             bookId: art.bookId,
             kind: art.kind.name,
             sha256: art.sha256,
@@ -222,19 +246,14 @@ class LibraryRepository {
             updatedAt: stamp,
             updatedBy: _clock.deviceId,
             deleted: const Value(false),
-          ));
-      await _log('art', '${art.bookId}/${art.kind.name}', stamp, {'sha256': art.sha256});
-    });
+          ))));
   }
 
   /// Removes one of a book's pictures (a tombstone, so it syncs).
   Future<void> deleteArt(String bookId, ArtKind kind) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await (_db.update(_db.art)..where((a) => a.bookId.equals(bookId) & a.kind.equals(kind.name))).write(
-          ArtCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
-      await _log('art', '$bookId/${kind.name}', stamp, {'deleted': true});
-    });
+    final hlc = await _stamp();
+    final id = '$bookId/${kind.name}';
+    await _db.transaction(() => _tracked('art', id, hlc, () => _tombstone(syncEntityByName['art']!, id, (updatedAt: hlc.toString(), updatedBy: _clock.deviceId))));
   }
 
   /// The art files any picture still points at (removed pictures and
@@ -287,23 +306,19 @@ class LibraryRepository {
   /// change log instead of adding one each time: only the latest
   /// position needs to sync.
   Future<void> saveProgress(Progress progress) async {
-    final stamp = _clock.tick().toString();
+    final hlc = await _stamp();
     await _db.transaction(() async {
       await (_db.delete(_db.changeLog)
             ..where((c) => c.entity.equals('progress') & c.entityId.equals(progress.bookId)))
           .go();
-      await _db.into(_db.progressEntries).insertOnConflictUpdate(ProgressEntriesCompanion.insert(
+      await _tracked('progress', progress.bookId, hlc, () => _db.into(_db.progressEntries).insertOnConflictUpdate(ProgressEntriesCompanion.insert(
             bookId: progress.bookId,
             positionMs: progress.position.inMilliseconds,
             listenedAt: progress.listenedAt,
-            updatedAt: stamp,
+            updatedAt: hlc.toString(),
             updatedBy: _clock.deviceId,
             deleted: const Value(false),
-          ));
-      await _log('progress', progress.bookId, stamp, {
-        'positionMs': progress.position.inMilliseconds,
-        'listenedAt': progress.listenedAt.toIso8601String(),
-      });
+          )));
     });
   }
 
@@ -317,9 +332,9 @@ class LibraryRepository {
   }
 
   Future<void> saveBookmark(Bookmark bookmark) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await _db.into(_db.bookmarks).insertOnConflictUpdate(BookmarksCompanion.insert(
+    final hlc = await _stamp();
+    final stamp = hlc.toString();
+    await _db.transaction(() => _tracked('bookmark', bookmark.id, hlc, () => _db.into(_db.bookmarks).insertOnConflictUpdate(BookmarksCompanion.insert(
             id: bookmark.id,
             bookId: bookmark.bookId,
             timeMs: bookmark.time.inMilliseconds,
@@ -329,26 +344,12 @@ class LibraryRepository {
             updatedAt: stamp,
             updatedBy: _clock.deviceId,
             deleted: const Value(false),
-          ));
-      await _log('bookmark', bookmark.id, stamp, {
-        'bookId': bookmark.bookId,
-        'timeMs': bookmark.time.inMilliseconds,
-        'label': bookmark.label,
-        'color': bookmark.color.storageName,
-        'note': bookmark.note,
-      });
-    });
+          ))));
   }
 
   Future<void> deleteBookmark(String id) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await (_db.update(_db.bookmarks)..where((b) => b.id.equals(id))).write(BookmarksCompanion(
-          deleted: const Value(true),
-          updatedAt: Value(stamp),
-          updatedBy: Value(_clock.deviceId)));
-      await _log('bookmark', id, stamp, {'deleted': true});
-    });
+    final hlc = await _stamp();
+    await _db.transaction(() => _tracked('bookmark', id, hlc, () => _tombstone(syncEntityByName['bookmark']!, id, (updatedAt: hlc.toString(), updatedBy: _clock.deviceId))));
   }
 
   // MARK: Manual collections
@@ -380,24 +381,23 @@ class LibraryRepository {
   }
 
   Future<void> saveGroup(String id, String name) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await _db.into(_db.groups).insertOnConflictUpdate(GroupsCompanion.insert(
-          id: id, name: name, updatedAt: stamp, updatedBy: _clock.deviceId,
-          deleted: const Value(false)));
-      await _log('group', id, stamp, {'name': name});
-    });
+    final hlc = await _stamp();
+    await _db.transaction(() => _tracked('group', id, hlc, () => _db.into(_db.groups).insertOnConflictUpdate(GroupsCompanion.insert(
+        id: id, name: name, updatedAt: hlc.toString(), updatedBy: _clock.deviceId,
+        deleted: const Value(false)))));
   }
 
   /// Tombstones a manual collection and its memberships. The books stay.
   Future<void> deleteGroup(String id) async {
-    final stamp = _clock.tick().toString();
+    final hlc = await _stamp();
+    final tomb = (updatedAt: hlc.toString(), updatedBy: _clock.deviceId);
     await _db.transaction(() async {
-      await (_db.update(_db.groups)..where((g) => g.id.equals(id))).write(
-          GroupsCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
-      await (_db.update(_db.groupBooks)..where((m) => m.groupId.equals(id))).write(
-          GroupBooksCompanion(deleted: const Value(true), updatedAt: Value(stamp), updatedBy: Value(_clock.deviceId)));
-      await _log('group', id, stamp, {'deleted': true});
+      final members = await (_db.select(_db.groupBooks)..where((m) => m.groupId.equals(id) & m.deleted.equals(false))).get();
+      for (final m in members) {
+        final mid = '$id/${m.bookId}';
+        await _tracked('groupBook', mid, hlc, () => _tombstone(syncEntityByName['groupBook']!, mid, tomb));
+      }
+      await _tracked('group', id, hlc, () => _tombstone(syncEntityByName['group']!, id, tomb));
     });
   }
 
@@ -412,34 +412,19 @@ class LibraryRepository {
   }
 
   Future<void> addToGroup(String groupId, String bookId, {double sortKey = 0}) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await _db.into(_db.groupBooks).insertOnConflictUpdate(GroupBooksCompanion.insert(
-          groupId: groupId, bookId: bookId, sortKey: Value(sortKey), updatedAt: stamp,
-          updatedBy: _clock.deviceId, deleted: const Value(false)));
-      await _log('groupBook', '$groupId/$bookId', stamp, {'sortKey': sortKey});
-    });
+    final hlc = await _stamp();
+    await _db.transaction(() => _tracked('groupBook', '$groupId/$bookId', hlc, () => _db.into(_db.groupBooks).insertOnConflictUpdate(GroupBooksCompanion.insert(
+        groupId: groupId, bookId: bookId, sortKey: Value(sortKey), updatedAt: hlc.toString(),
+        updatedBy: _clock.deviceId, deleted: const Value(false)))));
   }
 
   Future<void> removeFromGroup(String groupId, String bookId) async {
-    final stamp = _clock.tick().toString();
-    await _db.transaction(() async {
-      await (_db.update(_db.groupBooks)
-            ..where((m) => m.groupId.equals(groupId) & m.bookId.equals(bookId)))
-          .write(GroupBooksCompanion(
-              deleted: const Value(true),
-              updatedAt: Value(stamp),
-              updatedBy: Value(_clock.deviceId)));
-      await _log('groupBook', '$groupId/$bookId', stamp, {'deleted': true});
-    });
+    final hlc = await _stamp();
+    final id = '$groupId/$bookId';
+    await _db.transaction(() => _tracked('groupBook', id, hlc, () => _tombstone(syncEntityByName['groupBook']!, id, (updatedAt: hlc.toString(), updatedBy: _clock.deviceId))));
   }
 
   // MARK: Helpers
-
-  Future<void> _log(String entity, String id, String hlc, Map<String, Object?> payload) {
-    return _db.into(_db.changeLog).insert(ChangeLogCompanion.insert(
-        entity: entity, entityId: id, payload: jsonEncode(payload), hlc: hlc));
-  }
 
   static Book _bookFromRow(BookRow r) => Book(
         id: r.id,

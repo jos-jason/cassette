@@ -136,18 +136,22 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     final repo = ref.read(libraryRepositoryProvider);
     final store = ref.read(fileStoreProvider);
     final b = widget.book;
-    final latest = await repo.getBook(b.id) ?? b; // keep a "recent" stamp made while editing
-    await repo.saveBook(latest.copyWith(
-      title: title.text.trim(),
-      subtitle: subtitle.text.trim(),
-      author: author.text.trim(),
-      series: series.text.trim(),
-      bookNumber: bookNumber.text.trim(),
-      genre: genre,
-      customColorHex: () => boxColor == null ? null : hexColor(boxColor!.toARGB32()),
-      customTextColorHex: () => textColor == null ? null : hexColor(textColor!.toARGB32()),
-      boxArtPrompt: prompt.text.trim(),
-    ));
+    // Only what was changed here goes onto the book as it is now, so a
+    // change that came from another device while editing stays.
+    String? changed(String now, String was) => now == was ? null : now;
+    final box = boxColor == null ? null : hexColor(boxColor!.toARGB32());
+    final text = textColor == null ? null : hexColor(textColor!.toARGB32());
+    await repo.updateBook(b.id, (latest) => latest.copyWith(
+          title: changed(title.text.trim(), b.title),
+          subtitle: changed(subtitle.text.trim(), b.subtitle),
+          author: changed(author.text.trim(), b.author),
+          series: changed(series.text.trim(), b.series),
+          bookNumber: changed(bookNumber.text.trim(), b.bookNumber),
+          genre: changed(genre, b.genre),
+          customColorHex: box == b.customColorHex ? null : () => box,
+          customTextColorHex: text == b.customTextColorHex ? null : () => text,
+          boxArtPrompt: changed(prompt.text.trim(), b.boxArtPrompt),
+        ));
     for (final MapEntry(key: kind, value: pic) in pictures!.entries) {
       if (pic.replacement case final bytes?) {
         final (hash, path) = await store.saveArt(bytes);
