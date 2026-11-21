@@ -431,7 +431,7 @@ class FileNotComplete implements Exception {
 /// A problem with files, in plain words.
 String describeFileError(Object e) => switch (e) {
       FileNotComplete() => e.toString(),
-      SyncFileMissing() => 'A file isn\'t in the sync folder yet.',
+      SyncFileMissing() => 'A file hasn\'t arrived yet. Try again in a moment.',
       SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there?",
       FileSystemException(:final message, :final osError) =>
         osError?.errorCode == 28 ? 'There isn\'t enough space.' : 'Couldn\'t use a file: ${osError?.message ?? message}.',

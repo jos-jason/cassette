@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../engine/backend.dart';
 import '../engine/change.dart';
+import 'blob_transfer.dart';
 import 'pb_client.dart';
 
 /// The version of the server's schema this app speaks (`schema` in
@@ -55,7 +56,8 @@ Future<int> checkCassetteServer(PbClient pb) async {
 /// engine merges the same change idempotently, so nothing here needs to
 /// worry about seeing one twice either.
 class PocketBaseBackend implements SyncBackend {
-  PocketBaseBackend(this.pb, {this.batchSize = 100, this.retryDelay = const Duration(milliseconds: 500)});
+  PocketBaseBackend(this.pb, {this.batchSize = 100, this.retryDelay = const Duration(milliseconds: 500), BlobTransfer? blobs})
+      : blobs = blobs ?? BlobTransfer(pb);
 
   /// Signed in.
   final PbClient pb;
@@ -65,6 +67,9 @@ class PocketBaseBackend implements SyncBackend {
 
   /// Wait before the first retry of a request that hit a network error.
   final Duration retryDelay;
+
+  /// Audio and pictures, in 8 MB pieces that can be resumed.
+  final BlobTransfer blobs;
 
   @override
   String get id => 'pb:${pb.base.toString().replaceAll(RegExp(r'/$'), '')}:${pb.userId}';
@@ -140,21 +145,39 @@ class PocketBaseBackend implements SyncBackend {
     return PullPage(changes, '$last', more: items.length >= limit);
   }
 
-  // Audio and pictures: the next slice (chunked upload, see BlobTransfer).
-  Never _noFiles() => throw UnsupportedError('Files through PocketBase are not built yet');
+  // MARK: Files
 
   @override
-  Future<bool> hasFile(String sha256) async => _noFiles();
+  Future<bool> hasFile(String sha256) => blobs.has(sha256);
 
   @override
-  Future<void> uploadFile(String sha256, File file, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async => _noFiles();
+  Future<void> uploadFile(String sha256, File file, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async {
+    var reported = 0;
+    await blobs.upload(file, sha256: sha256, cancelled: cancelled, onProgress: (p) {
+      // Running totals in, increments out (the same as the folder's).
+      if (p.doneBytes > reported) onBytes?.call(p.doneBytes - reported);
+      reported = p.doneBytes;
+    });
+  }
 
   @override
-  Future<void> downloadFile(String sha256, File part, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async => _noFiles();
+  Future<void> downloadFile(String sha256, File part, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async {
+    var reported = 0;
+    try {
+      await blobs.downloadTo(sha256, part, cancelled: cancelled, onProgress: (p) {
+        if (p.doneBytes > reported) onBytes?.call(p.doneBytes - reported);
+        reported = p.doneBytes;
+      });
+    } on StateError {
+      // Not on the server (yet), missing chunks, or not matching its
+      // hash: not all there. The caller says so in plain words.
+      throw SyncFileMissing(sha256);
+    }
+  }
 
   @override
-  Future<List<StoredFile>> listFiles() async => _noFiles();
+  Future<List<StoredFile>> listFiles() async => [for (final b in await blobs.listComplete()) StoredFile(b.sha256, b.size, b.modified)];
 
   @override
-  Future<void> deleteFile(String sha256) async => _noFiles();
+  Future<void> deleteFile(String sha256) => blobs.remove(sha256);
 }

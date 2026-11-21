@@ -25,6 +25,9 @@ class FakePocketBase {
   final files = <String, Uint8List>{};
   var _ids = 0;
 
+  /// What the server says a blob's `updated` is, once completed.
+  String completedAt = '2026-11-20 10:00:00.000Z';
+
   /// Called before each chunk is stored, to change the server mid-upload.
   void Function(int idx)? beforeChunk;
 
@@ -44,16 +47,31 @@ class FakePocketBase {
     String filterValue() => RegExp(r'"(.*)"').firstMatch(q['filter']!)!.group(1)!;
 
     if (r.method == 'GET' && path == '/api/collections/blobs/records') {
+      if (q['filter'] == 'complete=true') {
+        final done = blobs.values.where((b) => b['complete'] == true).toList();
+        final per = int.parse(q['perPage']!), page = int.parse(q['page']!);
+        return _json({'items': done.skip((page - 1) * per).take(per).toList()});
+      }
       return _json({'items': blobs.values.where((b) => b['sha256'] == filterValue()).toList()});
+    }
+    if (r.method == 'DELETE' && path.startsWith('/api/collections/blobs/records/')) {
+      final id = path.split('/').last;
+      blobs.remove(id);
+      for (final c in chunks.values.where((c) => c['blob'] == id).toList()) {
+        chunks.remove(c['id']);
+        files.remove(c['id']);
+      }
+      return http.Response('', 204);
     }
     if (r.method == 'POST' && path == '/api/collections/blobs/records') {
       final body = jsonDecode(r.body) as Map<String, dynamic>;
       if (blobs.values.any((b) => b['sha256'] == body['sha256'])) return _notUnique();
       final id = 'b${_ids++}';
-      return _json(blobs[id] = {...body, 'id': id});
+      return _json(blobs[id] = {...body, 'id': id, 'updated': completedAt});
     }
     if (r.method == 'PATCH' && path.startsWith('/api/collections/blobs/records/')) {
       final b = blobs[path.split('/').last]!..addAll(jsonDecode(r.body) as Map<String, dynamic>);
+      b['updated'] = completedAt;
       return _json(b);
     }
     if (r.method == 'GET' && path == '/api/collections/blob_chunks/records') {

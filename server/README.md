@@ -47,7 +47,11 @@ person's library. The client side is `lib/sync/pocketbase/blob_transfer.dart`.
 
 ## Testing big uploads
 
-`tool/blob_spike.dart` uploads and downloads real files, with
+`tool/pb_files_check.dart` sends a file through the same code the app uses
+for audio (`PocketBaseBackend`), optionally stopping partway and carrying
+on, fetches it back, compares hashes and deletes it from the server.
+
+`tool/blob_spike.dart` (the earlier spike) uploads and downloads real files, with
 `--crash-after N` to simulate the app being killed. `tool/flaky_proxy.dart`
 sits in front of the server and cuts connections at random.
 

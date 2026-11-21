@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import '../engine/backend.dart' show FileTransferCancelled;
 import 'pb_client.dart';
 
 /// Resumable upload and download of large files (audiobooks) to stock
@@ -42,9 +43,11 @@ class BlobTransfer {
 
   /// Uploads [file], skipping any chunks already on the server. Safe to
   /// call again after a crash, a lost connection, or on a file the
-  /// server already has (it returns at once). [sha256] can be passed if
+  /// server already has (it returns at once). When [cancelled] turns true
+  /// it stops between chunks (throwing [FileTransferCancelled]); the
+  /// chunks sent stay, and the next call carries on from them. [sha256] can be passed if
   /// already known, to save hashing the file again.
-  Future<UploadResult> upload(File file, {String? sha256, void Function(TransferProgress)? onProgress}) async {
+  Future<UploadResult> upload(File file, {String? sha256, void Function(TransferProgress)? onProgress, bool Function()? cancelled}) async {
     final watch = Stopwatch()..start();
     final size = await file.length();
     final hash = sha256 ?? await sha256OfFile(file);
@@ -75,6 +78,7 @@ class BlobTransfer {
       try {
         while (true) {
           // Single-threaded event loop: no lock needed between workers.
+          if (cancelled?.call() ?? false) throw const FileTransferCancelled();
           if (!queue.moveNext()) return;
           final idx = queue.current;
           await raf.setPosition(idx * chunkSize);
@@ -133,7 +137,18 @@ class BlobTransfer {
   /// so an interrupted download resumes from the last whole chunk; each
   /// chunk and then the whole file are checked against their SHA-256
   /// before `dest.part` is renamed to [dest].
-  Future<DownloadResult> download(String sha256, File dest, {void Function(TransferProgress)? onProgress}) async {
+  Future<DownloadResult> download(String sha256, File dest, {void Function(TransferProgress)? onProgress, bool Function()? cancelled}) async {
+    final part = File('${dest.path}.part');
+    final result = await downloadTo(sha256, part, onProgress: onProgress, cancelled: cancelled);
+    await part.rename(dest.path);
+    return result;
+  }
+
+  /// Like [download], but leaves the checked file at [part] for the
+  /// caller to move. A part from an earlier try resumes from its last
+  /// whole chunk. A part that doesn't check out is deleted and an error
+  /// thrown.
+  Future<DownloadResult> downloadTo(String sha256, File part, {void Function(TransferProgress)? onProgress, bool Function()? cancelled}) async {
     final watch = Stopwatch()..start();
     var retries = 0;
     void retried(Object _) => retries++;
@@ -144,9 +159,9 @@ class BlobTransfer {
     if (chunks.length != blob.chunkCount) throw StateError('Blob $sha256 is missing chunks');
     chunks.sort((a, b) => a.idx.compareTo(b.idx));
 
-    final part = File('${dest.path}.part');
+    await part.parent.create(recursive: true);
     final have = await part.exists() ? await part.length() : 0;
-    final start = have ~/ blob.chunkSize;
+    final start = (have ~/ blob.chunkSize).clamp(0, chunks.length);
     final raf = await part.open(mode: FileMode.append);
     try {
       await raf.truncate(start * blob.chunkSize);
@@ -157,6 +172,7 @@ class BlobTransfer {
       final token = _FileToken(pb);
       // Fetch [parallel] chunks at a time, write them in order.
       for (var i = start; i < chunks.length; i += parallel) {
+        if (cancelled?.call() ?? false) throw const FileTransferCancelled();
         final batch = chunks.sublist(i, (i + parallel).clamp(0, chunks.length));
         final datas = await Future.wait(batch.map((c) => _retry(() async {
               final bytes = await pb.bytes('/api/files/blob_chunks/${c.id}/${c.file}',
@@ -184,9 +200,45 @@ class BlobTransfer {
       await part.delete();
       throw StateError('Downloaded file does not match $sha256');
     }
-    await part.rename(dest.path);
     return DownloadResult(sha256, blob.size, chunksResumed: start, retries: retries, totalMs: watch.elapsedMilliseconds);
   }
+
+  // MARK: Finding and removing
+
+  /// Whether blob [sha256] is on the server, all of it.
+  Future<bool> has(String sha256) async => (await _findBlob(sha256, (_) {}))?.complete ?? false;
+
+  /// Every complete blob: its hash, size, and when it was completed.
+  Future<List<StoredBlob>> listComplete() async {
+    final out = <StoredBlob>[];
+    for (var page = 1;; page++) {
+      final r = await _retry(
+          () => pb.json('GET', '/api/collections/blobs/records', query: {
+                'filter': 'complete=true',
+                'fields': 'sha256,size,updated',
+                'sort': 'created',
+                'perPage': '200',
+                'page': '$page',
+                'skipTotal': '1',
+              }),
+          (_) {});
+      final items = (r['items'] as List).cast<Map<String, dynamic>>();
+      for (final j in items) {
+        out.add(StoredBlob(j['sha256'] as String, (j['size'] as num).toInt(), _parseTime(j['updated'] as String?)));
+      }
+      if (items.length < 200) return out;
+    }
+  }
+
+  /// Deletes blob [sha256] and, with it, its chunks.
+  Future<void> remove(String sha256) async {
+    final blob = await _findBlob(sha256, (_) {});
+    if (blob == null) return;
+    await _retry(() => pb.json('DELETE', '/api/collections/blobs/records/${blob.id}'), (_) {});
+  }
+
+  /// PocketBase writes "2026-11-20 22:09:05.123Z".
+  static DateTime _parseTime(String? s) => DateTime.tryParse((s ?? '').replaceFirst(' ', 'T'))?.toUtc() ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
   // MARK: Records
 
@@ -245,6 +297,13 @@ String sha256Of(List<int> bytes) => sha256.convert(bytes).toString();
 Future<String> sha256OfFile(File file) async => (await sha256.bind(file.openRead()).first).toString();
 
 // MARK: Results
+
+class StoredBlob {
+  const StoredBlob(this.sha256, this.size, this.modified);
+  final String sha256;
+  final int size;
+  final DateTime modified;
+}
 
 class TransferProgress {
   const TransferProgress(this.doneBytes, this.totalBytes);
