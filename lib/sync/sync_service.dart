@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 
 import 'engine/folder_backend.dart';
+import 'pocketbase/pb_client.dart' show PbException;
+import 'pocketbase/pocketbase_backend.dart' show ServerProblem;
 
 enum SyncPhase {
   /// Waiting for the next sync; the last one worked (or none has run).
@@ -252,7 +255,10 @@ String describeSyncError(Object e) => switch (e) {
   SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there?",
   PathAccessException() => "Cassette isn't allowed to use the sync folder.",
   FileSystemException(:final message, :final osError) => "Couldn't use the sync folder: ${osError?.message ?? message}.",
-  SocketException() || HttpException() => "Can't reach the sync server.",
+  ServerProblem(:final message) => message,
+  PbException(:final status) when status == 401 || status == 403 => 'The sync server didn\'t accept your sign-in. Sign in again.',
+  PbException(:final status) when status >= 500 => 'The sync server had a problem. It will try again.',
+  SocketException() || HttpException() || ClientException() => "Can't reach the sync server.",
   TimeoutException() => 'The sync server took too long to answer.',
   _ => 'Sync stopped with an error: $e',
 };

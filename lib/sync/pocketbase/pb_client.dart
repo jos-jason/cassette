@@ -38,7 +38,11 @@ class PbClient {
       base.replace(path: '${base.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
 
   Future<Map<String, dynamic>> json(String method, String path,
-      {Map<String, String>? query, Object? body}) async {
+      {Map<String, String>? query, Object? body}) async =>
+      (await jsonAny(method, path, query: query, body: body)) as Map<String, dynamic>;
+
+  /// Like [json], for an answer that may be a list (the batch API's is).
+  Future<Object?> jsonAny(String method, String path, {Map<String, String>? query, Object? body}) async {
     final req = http.Request(method, uri(path, query))..headers.addAll(_auth);
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
@@ -53,7 +57,7 @@ class PbClient {
       ..headers.addAll(_auth)
       ..fields.addAll(fields)
       ..files.add(http.MultipartFile.fromBytes(fileField, bytes, filename: filename));
-    return _decode(await _send(req));
+    return _decode(await _send(req)) as Map<String, dynamic>;
   }
 
   Future<List<int>> bytes(String path, {Map<String, String>? query}) async {
@@ -72,10 +76,10 @@ class PbClient {
   Future<http.Response> _send(http.BaseRequest req) async =>
       http.Response.fromStream(await _http.send(req).timeout(requestTimeout)).timeout(requestTimeout);
 
-  Map<String, dynamic> _decode(http.Response res) {
+  Object? _decode(http.Response res) {
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);
     if (res.statusCode < 200 || res.statusCode >= 300) throw PbException(res.statusCode, text);
-    return text.isEmpty ? {} : jsonDecode(text) as Map<String, dynamic>;
+    return text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
   }
 
   void close() => _http.close();

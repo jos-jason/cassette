@@ -5,10 +5,12 @@ import 'package:cassette/data/database.dart';
 import 'package:cassette/domain/models.dart';
 import 'package:cassette/sync/engine/backend.dart';
 import 'package:cassette/sync/engine/folder_backend.dart';
+import 'package:cassette/sync/pocketbase/pocketbase_backend.dart';
 import 'package:cassette/sync/engine/records.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'pocketbase_backend_test.dart' show FakeChanges;
 import 'sync_harness.dart';
 
 /// Property tests (plan §3): devices making random changes, syncing at
@@ -20,10 +22,10 @@ void main() {
 
   /// With [folder], the devices sync through it (each its own backend);
   /// otherwise through one shared [MemorySyncBackend].
-  Future<(List<Device>, MemorySyncBackend)> run(int seed, {Directory? folder, int steps = steps}) async {
+  Future<(List<Device>, MemorySyncBackend)> run(int seed, {Directory? folder, int steps = steps, SyncBackend Function(String name)? backendFor}) async {
     final rnd = Random(seed);
     final backend = MemorySyncBackend();
-    SyncBackend via(String name) => folder == null ? backend : FolderSyncBackend(folder, name);
+    SyncBackend via(String name) => backendFor != null ? backendFor(name) : folder == null ? backend : FolderSyncBackend(folder, name);
     var time = DateTime.utc(2026, 11, 19, 9);
     DateTime now() => time;
     final devices = [
@@ -148,6 +150,24 @@ void main() {
         await d.close();
       }
       await folder.delete(recursive: true);
+    }
+    expect(books, greaterThan(10), reason: 'the runs did something');
+  });
+
+  test('devices syncing through a PocketBase server end up with the same library', () async {
+    var books = 0;
+    for (var seed = 0; seed < 10; seed++) {
+      final server = FakeChanges();
+      final (devices, _) = await run(700 + seed,
+          steps: 60, backendFor: (name) => PocketBaseBackend(server.client('u1'), batchSize: 7, retryDelay: Duration.zero));
+      final first = await devices.first.synced();
+      books += first['book']!.length;
+      for (final d in devices.skip(1)) {
+        expect(await d.synced(), first, reason: 'seed $seed: ${d.name} differs');
+      }
+      for (final d in devices) {
+        await d.close();
+      }
     }
     expect(books, greaterThan(10), reason: 'the runs did something');
   });
