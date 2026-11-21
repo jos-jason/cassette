@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -29,7 +30,7 @@ class SyncReport {
 }
 
 /// Sends this device's changes and merges everyone else's (plan §3).
-/// When to run it, and showing how it went, come in the next slice.
+/// [SyncService] decides when.
 class SyncEngine {
   SyncEngine({required CassetteDatabase db, required this.repo, required this.clock, required this.backend})
       : _db = db,
@@ -42,10 +43,17 @@ class SyncEngine {
   final SyncBackend backend;
 
   static const _batch = 500;
+  final _arrived = StreamController<Change>.broadcast();
+
+  /// Changes from other devices that changed something here, once
+  /// they're stored (the player offers a newer place from these).
+  Stream<Change> get arrived => _arrived.stream;
   Future<SyncReport>? _running;
 
   /// Pushes, then pulls. Calls made while one is running share it.
   Future<SyncReport> sync() => _running ??= _sync().whenComplete(() => _running = null);
+
+  Future<void> dispose() => _arrived.close();
 
   Future<SyncReport> _sync() async {
     await repo.ensureClock();
@@ -96,6 +104,7 @@ class SyncEngine {
     var cursor = (await (_db.select(_db.syncState)..where((s) => s.key.equals(_cursorKey))).getSingleOrNull())?.value;
     while (true) {
       final page = await backend.pull(cursor, limit: _batch);
+      final took = <Change>[];
       await _db.transaction(() async {
         for (final c in page.changes) {
           try {
@@ -104,12 +113,16 @@ class SyncEngine {
             // Another device's clock is far ahead: still merge its change
             // (it sorts by its own time), but don't follow that clock.
           }
-          if (await _records.apply(c)) applied++;
+          if (await _records.apply(c)) {
+            applied++;
+            if (c.device != clock.deviceId) took.add(c);
+          }
         }
         if (page.cursor case final next?) {
           await _db.into(_db.syncState).insertOnConflictUpdate(SyncStateCompanion.insert(key: _cursorKey, value: next));
         }
       });
+      took.forEach(_arrived.add);
       received += page.changes.length;
       cursor = page.cursor;
       if (!page.more) return (received, applied);

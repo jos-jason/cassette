@@ -182,6 +182,12 @@ const syncEntities = <SyncEntity>[
     localDefaults: {'local_path': null},
     parents: [SyncParent('book', 'book_id')],
   ),
+  SyncEntity(
+    name: 'device',
+    table: 'devices',
+    keyColumns: ['id'],
+    fields: [SyncField('name', 'name', '')],
+  ),
 ];
 
 final syncEntityByName = {for (final e in syncEntities) e.name: e};

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../sync/sync_screen.dart';
 import '../../domain/models.dart';
 import '../../domain/sorting.dart';
 import '../../playback/spike/playback_spike_screen.dart';
@@ -29,6 +30,7 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const LibrarySourceButton(),
         actions: [
+          const SyncProblemButton(),
           const _AddButton(),
           IconButton(
             tooltip: 'Playback spike',

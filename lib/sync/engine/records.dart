@@ -207,6 +207,33 @@ class SyncRecords {
     }
   }
 
+  /// Queues every record to be sent again, each field at its own clock
+  /// (unlike [rebuildLog], nothing's clock moves): for a new place to sync
+  /// through, which hasn't had what was sent before.
+  Future<void> queueEverything() async {
+    for (final e in syncEntities) {
+      final byRecord = <String, Map<String, List<FieldClockRow>>>{};
+      final rows = await (_db.select(_db.fieldClocks)..where((c) => c.entity.equals(e.name))).get();
+      for (final r in rows) {
+        ((byRecord[r.entityId] ??= {})[r.hlc] ??= []).add(r);
+      }
+      for (final MapEntry(key: id, value: byClock) in byRecord.entries) {
+        final now = await read(e, id);
+        if (now == null) continue;
+        for (final MapEntry(key: hlc, value: fields) in byClock.entries) {
+          final payload = <String, Object?>{
+            for (final f in fields)
+              if (f.field == deletedField) deletedField: f.value == '1' else if (e.field(f.field) != null) f.field: now[f.field],
+          };
+          for (final f in e.fields) {
+            if (f.alwaysSent) payload[f.name] = now[f.name];
+          }
+          await _db.into(_db.changeLog).insert(ChangeLogCompanion.insert(entity: e.name, entityId: id, payload: jsonEncode(payload), hlc: hlc));
+        }
+      }
+    }
+  }
+
   static Variable _variable(Object? v) => switch (v) {
         null => const Variable<String>(null),
         final String s => Variable<String>(s),

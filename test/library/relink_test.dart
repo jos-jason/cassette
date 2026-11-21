@@ -76,7 +76,10 @@ void main() {
       book('b', 'Gone'),
       book('c', 'Never had audio'),
       book('d', 'No files'),
-      book('e', 'On a server').copyWith(audioStatus: AudioStatus.remoteOnly),
+      Book(id: 'e', title: 'On a server', dateAdded: DateTime.utc(2026), lastInteracted: DateTime.utc(2026), serverId: 's', serverItemId: 'i',
+          audioStatus: AudioStatus.remoteOnly),
+      // From another device through sync: no way to fetch its audio yet.
+      book('f', 'From the phone').copyWith(audioStatus: AudioStatus.remoteOnly),
     ];
     for (final b in books) {
       await repo.saveBook(b);
@@ -90,7 +93,7 @@ void main() {
     await repo.saveBookFiles('c', [file('c', 0, 'c.m4b')]);
     await gone.delete();
 
-    expect(await checker.missing(books, await allFiles()), {'b', 'c', 'd'});
+    expect(await checker.missing(books, await allFiles()), {'b', 'c', 'd', 'f'});
   });
 
   group('picked files', () {

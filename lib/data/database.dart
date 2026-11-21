@@ -151,6 +151,17 @@ class Art extends Table with Syncable {
   Set<Column> get primaryKey => {bookId, kind};
 }
 
+/// The devices syncing this library, so a place from another one can say
+/// where it's from ("from your iPhone"). Each device writes only its own.
+@DataClassName('DeviceRow')
+class Devices extends Table with Syncable {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Local changes not yet pushed to a sync backend.
 @DataClassName('ChangeRow')
 class ChangeLog extends Table {
@@ -189,12 +200,12 @@ class SyncState extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Books, BookFiles, ProgressEntries, Bookmarks, Groups, GroupBooks, Art, ChangeLog, FieldClocks, SyncState])
+@DriftDatabase(tables: [Books, BookFiles, ProgressEntries, Bookmarks, Groups, GroupBooks, Art, Devices, ChangeLog, FieldClocks, SyncState])
 class CassetteDatabase extends _$CassetteDatabase {
   CassetteDatabase([QueryExecutor? executor]) : super(executor ?? _openDefault());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -206,6 +217,8 @@ class CassetteDatabase extends _$CassetteDatabase {
             await m.addColumn(books, books.serverItemId);
           }
           if (from < 5) await m.addColumn(books, books.serverDetails);
+          // Before 6's rebuild of the change log, which reads every synced table.
+          if (from < 7) await m.createTable(devices);
           if (from < 6) {
             await m.createTable(fieldClocks);
             await m.createTable(syncState);

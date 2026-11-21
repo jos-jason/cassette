@@ -105,9 +105,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // A newer place from listening elsewhere (a server book).
+                  // A newer place from listening elsewhere (another device,
+                  // or a server book's server).
                   ValueListenableBuilder<Duration?>(
-                    valueListenable: controller.serverPlace,
+                    valueListenable: controller.newerPlace,
                     builder: (context, place, _) => place == null
                         ? const SizedBox.shrink()
                         : Card(
@@ -115,10 +116,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                             child: ListTile(
                               leading: const Icon(Icons.cloud_sync_outlined),
                               title: Text('Jump to ${formatClock(place)}?'),
-                              subtitle: const Text('Where you got to on another device'),
+                              subtitle: Text(switch (controller.newerPlaceFrom) {
+                                final name? => 'From your $name',
+                                null => 'Where you got to on another device',
+                              }),
                               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                TextButton(onPressed: () => controller.serverPlace.value = null, child: const Text('Stay')),
-                                FilledButton(onPressed: controller.jumpToServerPlace, child: const Text('Jump')),
+                                TextButton(onPressed: controller.stayHere, child: const Text('Stay')),
+                                FilledButton(onPressed: controller.jumpToNewerPlace, child: const Text('Jump')),
                               ]),
                             ),
                           ),

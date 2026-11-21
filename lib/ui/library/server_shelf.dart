@@ -11,6 +11,7 @@ import '../../sources/abs/abs_providers.dart';
 import '../player/player_screen.dart';
 import '../servers/server_errors.dart';
 import '../servers/servers_screen.dart';
+import '../sync/sync_screen.dart';
 import 'book_tile.dart';
 import 'format.dart';
 
@@ -45,6 +46,11 @@ class LibrarySourceButton extends ConsumerWidget {
           leadingIcon: const Icon(Icons.dns_outlined),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersScreen())),
           child: Text(servers.isEmpty ? 'Add an Audiobookshelf server…' : 'Audiobookshelf servers…'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.sync),
+          onPressed: () => openSyncScreen(context),
+          child: const Text('Sync…'),
         ),
       ],
       builder: (context, menu, _) => InkWell(

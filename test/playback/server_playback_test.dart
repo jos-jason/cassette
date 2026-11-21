@@ -213,16 +213,16 @@ void main() {
     now = now.add(const Duration(minutes: 5));
     server.serverPlace = ServerPlace(sec(100), now);
     await controller.checkServerPlace();
-    expect(controller.serverPlace.value, sec(100));
+    expect(controller.newerPlace.value, sec(100));
     expect(player.position, Duration.zero, reason: 'not yanked');
-    await controller.jumpToServerPlace();
+    await controller.jumpToNewerPlace();
     expect(player.position, sec(100));
-    expect(controller.serverPlace.value, isNull);
+    expect(controller.newerPlace.value, isNull);
 
     // An older or nearby place isn't offered.
     server.serverPlace = ServerPlace(sec(110), now);
     await controller.checkServerPlace();
-    expect(controller.serverPlace.value, isNull);
+    expect(controller.newerPlace.value, isNull);
   });
 
   test('the server\'s bookmarks come in, and changes here go to the server', () async {

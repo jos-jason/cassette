@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:cassette/data/database.dart';
 import 'package:cassette/domain/models.dart';
 import 'package:cassette/sync/engine/backend.dart';
+import 'package:cassette/sync/engine/folder_backend.dart';
 import 'package:cassette/sync/engine/records.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,15 +18,18 @@ void main() {
   const seeds = 40;
   const steps = 80;
 
-  Future<(List<Device>, MemorySyncBackend)> run(int seed) async {
+  /// With [folder], the devices sync through it (each its own backend);
+  /// otherwise through one shared [MemorySyncBackend].
+  Future<(List<Device>, MemorySyncBackend)> run(int seed, {Directory? folder, int steps = steps}) async {
     final rnd = Random(seed);
     final backend = MemorySyncBackend();
+    SyncBackend via(String name) => folder == null ? backend : FolderSyncBackend(folder, name);
     var time = DateTime.utc(2026, 11, 19, 9);
     DateTime now() => time;
     final devices = [
-      Device('phone', backend, now: now),
-      Device('laptop', backend, now: now, skew: const Duration(minutes: 4)),
-      Device('ipad', backend, now: now, skew: const Duration(minutes: -3)),
+      Device('phone', via('phone'), now: now),
+      Device('laptop', via('laptop'), now: now, skew: const Duration(minutes: 4)),
+      Device('ipad', via('ipad'), now: now, skew: const Duration(minutes: -3)),
     ];
     var next = 0;
     String newId(String kind) => '$kind${next++}';
@@ -125,6 +130,26 @@ void main() {
       }
     }
     expect(changes, greaterThan(seeds * 20), reason: 'the runs did something');
+  });
+
+  test('devices syncing through a folder end up with the same library', () async {
+    var books = 0;
+    for (var seed = 0; seed < 10; seed++) {
+      final folder = await Directory.systemTemp.createTemp('sync_folder');
+      final (devices, _) = await run(500 + seed, folder: folder, steps: 60);
+      final first = await devices.first.synced();
+      books += first['book']!.length;
+      for (final d in devices.skip(1)) {
+        expect(await d.synced(), first, reason: 'seed $seed: ${d.name} differs');
+      }
+      expect(folder.listSync(recursive: true).whereType<File>().map((f) => f.uri.pathSegments.last).toSet(),
+          containsAll(['phone.jsonl', 'laptop.jsonl', 'ipad.jsonl']));
+      for (final d in devices) {
+        await d.close();
+      }
+      await folder.delete(recursive: true);
+    }
+    expect(books, greaterThan(10), reason: 'the runs did something');
   });
 
   test('the same changes applied in any order give the same library', () async {

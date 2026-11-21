@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import '../data/file_store.dart';
 import '../data/library_repository.dart';
+import '../sync/engine/change.dart';
+import '../sync/engine/entities.dart' show deletedField;
 import '../data/settings.dart';
 import '../domain/bookmark_export.dart' show bookmarkTime;
 import '../domain/models.dart';
@@ -86,9 +88,14 @@ class PlaybackController {
   final sleepAt = ValueNotifier<DateTime?>(null);
   Timer? _sleepTimer;
 
-  /// A newer place for the loaded server book, from listening somewhere
-  /// else; the player offers to jump there. Null when there's none.
-  final serverPlace = ValueNotifier<Duration?>(null);
+  /// A newer place for the loaded book, from listening somewhere else
+  /// (another device, through sync or the book's Audiobookshelf server);
+  /// the player offers to jump there. Null when there's none.
+  final newerPlace = ValueNotifier<Duration?>(null);
+
+  /// The name of the device [newerPlace] came from, when known. Set
+  /// before [newerPlace].
+  String? newerPlaceFrom;
 
   ServerListening? _session;
   Timer? _serverTimer;
@@ -172,7 +179,7 @@ class PlaybackController {
     final now = _now();
     _book = book.copyWith(lastInteracted: now);
     await repo.updateBook(book.id, (b) => b.copyWith(lastInteracted: now));
-    serverPlace.value = null;
+    newerPlace.value = null;
     if (book.isFromServer) unawaited(_pullServerBookmarks(book));
 
     if (play) await handler.play();
@@ -214,7 +221,7 @@ class PlaybackController {
     _session = session;
     _serverContact = _now();
     _listened = Duration.zero;
-    serverPlace.value = null;
+    newerPlace.value = null;
     final now = _now();
     _book = book.copyWith(lastInteracted: now);
     _lastSaved = start;
@@ -286,7 +293,7 @@ class PlaybackController {
     _serverTimer = null;
     if (_book?.isFromServer ?? false) await _syncServer(close: true);
     _playingSince = null;
-    serverPlace.value = null;
+    newerPlace.value = null;
   }
 
   /// After the app comes back: whether the server book's place moved on
@@ -303,14 +310,44 @@ class PlaybackController {
       final place = await server!.place(book);
       final contact = _serverContact;
       if (place == null || (contact != null && !place.savedAt.isAfter(contact))) return;
-      if ((place.position - handler.position).abs() > const Duration(seconds: 30)) serverPlace.value = place.position;
+      if ((place.position - handler.position).abs() > _jumpWorthOffering) {
+        newerPlaceFrom = null;
+        newerPlace.value = place.position;
+      }
     } catch (_) {}
   }
 
-  /// Takes the newer place the server offered.
-  Future<void> jumpToServerPlace() async {
-    final to = serverPlace.value;
-    serverPlace.value = null;
+  /// Places closer than this to where the player is aren't offered.
+  static const _jumpWorthOffering = Duration(seconds: 30);
+
+  /// A change that arrived through sync: if it's a newer place for the
+  /// loaded book, offer it. Playback is never moved by itself, playing
+  /// or paused (plan §3).
+  Future<void> placeArrived(Change change) async {
+    final book = _book;
+    if (change.entity != 'progress' || book == null || change.id != book.id || handler.currentBookId != book.id) return;
+    if (change.fields[deletedField] == true) return;
+    final ms = change.fields['positionMs'];
+    if (ms is! int) return;
+    final place = Duration(milliseconds: ms);
+    if ((place - handler.position).abs() <= _jumpWorthOffering) return;
+    newerPlaceFrom = await repo.deviceName(change.device);
+    if (_book?.id != book.id) return;
+    newerPlace.value = place;
+  }
+
+  /// Keeps the place in the player, and saves it, so it's what the other
+  /// devices get.
+  Future<void> stayHere() async {
+    newerPlace.value = null;
+    _lastSaved = null;
+    await saveNow();
+  }
+
+  /// Takes the newer place offered.
+  Future<void> jumpToNewerPlace() async {
+    final to = newerPlace.value;
+    newerPlace.value = null;
     if (to != null) await handler.seek(to);
   }
 
@@ -556,7 +593,7 @@ class PlaybackController {
     // Counts listening time, and keeps the server's place current.
     if (playing) {
       _playingSince ??= _now();
-      serverPlace.value = null;
+      newerPlace.value = null;
     } else if (_playingSince != null) {
       _listened += _now().difference(_playingSince!);
       _playingSince = null;

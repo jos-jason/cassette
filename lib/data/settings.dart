@@ -97,6 +97,24 @@ class Settings {
   bool get downloadOnWifiOnly => _prefs.getBool(_wifiOnlyKey) ?? (Platform.isIOS || Platform.isAndroid);
   set downloadOnWifiOnly(bool v) => _prefs.setBool(_wifiOnlyKey, v);
 
+  /// The folder this device syncs through, or null when it doesn't sync.
+  String? get syncFolder => _prefs.getString(_syncFolderKey);
+  set syncFolder(String? v) => v == null ? _prefs.remove(_syncFolderKey) : _prefs.setString(_syncFolderKey, v);
+
+  /// What the other devices call this one ("from your iPhone"), or null
+  /// for the kind of device it is.
+  String? get deviceName => _prefs.getString(_deviceNameKey);
+  set deviceName(String? v) => v == null ? _prefs.remove(_deviceNameKey) : _prefs.setString(_deviceNameKey, v);
+
+  DateTime? get lastSynced => switch (_prefs.getInt(_lastSyncedKey)) {
+        final ms? => DateTime.fromMillisecondsSinceEpoch(ms),
+        null => null,
+      };
+  set lastSynced(DateTime? v) => v == null ? _prefs.remove(_lastSyncedKey) : _prefs.setInt(_lastSyncedKey, v.millisecondsSinceEpoch);
+
+  static const _syncFolderKey = 'sync_folder';
+  static const _deviceNameKey = 'device_name';
+  static const _lastSyncedKey = 'last_synced';
   static const _wifiOnlyKey = 'download_wifi_only';
   static const _sourceKey = 'library_source';
   static const _deviceIdKey = 'device_id';

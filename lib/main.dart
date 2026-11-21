@@ -14,6 +14,7 @@ import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
 import 'providers.dart';
+import 'sync/sync_providers.dart';
 import 'ui/home_screen.dart';
 import 'ui/legacy_gate.dart';
 import 'ui/playback_shortcuts.dart';
@@ -59,6 +60,12 @@ Future<void> main() async {
       debugPrint('Could not reopen the last book: $e');
     }),
   );
+  // Sync, if this device syncs: starts with a sync.
+  try {
+    container.read(syncServiceProvider);
+  } catch (e) {
+    debugPrint('Could not start sync: $e');
+  }
   runApp(UncontrolledProviderScope(container: container, child: const CassetteApp()));
 }
 

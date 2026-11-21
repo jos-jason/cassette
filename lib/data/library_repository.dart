@@ -424,6 +424,35 @@ class LibraryRepository {
     await _db.transaction(() => _tracked('groupBook', id, hlc, () => _tombstone(syncEntityByName['groupBook']!, id, (updatedAt: hlc.toString(), updatedBy: _clock.deviceId))));
   }
 
+  // MARK: Devices
+
+  /// The names of the devices syncing this library, by device ID.
+  Stream<Map<String, String>> watchDeviceNames() {
+    final query = _db.select(_db.devices)..where((d) => d.deleted.equals(false));
+    return query.watch().map((rows) => {for (final r in rows) r.id: r.name});
+  }
+
+  Future<String?> deviceName(String id) async {
+    final row = await (_db.select(_db.devices)..where((d) => d.id.equals(id) & d.deleted.equals(false))).getSingleOrNull();
+    return row?.name;
+  }
+
+  /// Names this device for the others. Logged only when it changed.
+  Future<void> nameThisDevice(String name) async {
+    final id = _clock.deviceId;
+    if (await deviceName(id) == name) return;
+    final hlc = await _stamp();
+    await _db.transaction(() => _tracked('device', id, hlc, () => _db.into(_db.devices).insertOnConflictUpdate(DevicesCompanion.insert(
+        id: id, name: name, updatedAt: hlc.toString(), updatedBy: _clock.deviceId, deleted: const Value(false)))));
+  }
+
+  /// Queues the whole library to be sent, for a new place to sync through.
+  Future<void> queueEverything() => _db.transaction(_records.queueEverything);
+
+  /// Changes waiting to be sent.
+  Stream<int> watchWaitingChanges() =>
+      _db.customSelect('SELECT COUNT(*) AS n FROM change_log', readsFrom: {_db.changeLog}).watch().map((rows) => rows.single.data['n'] as int);
+
   // MARK: Helpers
 
   static Book _bookFromRow(BookRow r) => Book(
