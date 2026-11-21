@@ -7,8 +7,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
+import 'engine/backend.dart';
 import 'engine/folder_backend.dart';
 import 'engine/sync_engine.dart';
+import 'file_sync.dart';
 import 'sync_service.dart';
 
 /// The kind of device this is, as the other devices name it until it's
@@ -69,21 +71,73 @@ final waitingChangesProvider = StreamProvider<int>(
   (ref) => ref.watch(libraryRepositoryProvider).watchWaitingChanges(),
 );
 
+/// Where this device syncs; null when it doesn't.
+final syncBackendProvider = Provider<SyncBackend?>((ref) {
+  final folder = ref.watch(syncFolderProvider);
+  if (folder == null) return null;
+  return FolderSyncBackend(Directory(folder), ref.watch(settingsProvider).deviceId);
+});
+
+/// Sends audio and pictures, and fetches the books of other devices.
+final fileSyncProvider = Provider<FileSync?>((ref) {
+  final backend = ref.watch(syncBackendProvider);
+  if (backend == null) return null;
+  final settings = ref.read(settingsProvider);
+  final files = FileSync(
+    repo: ref.watch(libraryRepositoryProvider),
+    store: ref.watch(fileStoreProvider),
+    backend: backend,
+    wifiOnly: () => settings.downloadOnWifiOnly,
+    excluded: () => settings.noUploadBooks,
+    paused: () => settings.uploadsPaused,
+  );
+  ref.onDispose(files.dispose);
+  return files;
+});
+
+/// What's in the sync folder, in bytes (read when the Sync screen opens).
+final syncFolderSpaceProvider = FutureProvider.autoDispose<int?>((ref) async {
+  final files = ref.watch(fileSyncProvider);
+  if (files == null) return null;
+  try {
+    return await files.spaceUsed();
+  } catch (_) {
+    return null;
+  }
+});
+
 /// Sync, running, when this device syncs; null when it doesn't. Read once
 /// at launch (in `main`) to start it.
 final syncServiceProvider = Provider<SyncService?>((ref) {
-  final folder = ref.watch(syncFolderProvider);
-  if (folder == null) return null;
+  final backend = ref.watch(syncBackendProvider);
+  final files = ref.watch(fileSyncProvider);
+  if (backend == null || files == null) return null;
   final settings = ref.watch(settingsProvider);
   final repo = ref.watch(libraryRepositoryProvider);
   final engine = SyncEngine(
     db: ref.watch(databaseProvider),
     repo: repo,
     clock: ref.watch(syncClockProvider),
-    backend: FolderSyncBackend(Directory(folder), settings.deviceId),
+    backend: backend,
   );
   final service = SyncService(
-    runSync: engine.sync,
+    runSync: () async {
+      // Away for longer than deletions are kept: something deleted
+      // elsewhere may come back (shown once on the Sync screen).
+      final last = settings.lastSynced;
+      if (last != null && DateTime.now().difference(last) > const Duration(days: 90)) {
+        settings.awayTooLong = true;
+        // Others have cleared old deletions. Take in what happened
+        // meanwhile first, then send what's left again, so a record
+        // edited here comes back whole, not in part.
+        await engine.sync();
+        await repo.queueEverything();
+      }
+      final report = await engine.sync();
+      // Files go on after the sync, which doesn't wait for them.
+      unawaited(files.run().catchError((Object e) => debugPrint('Sending files failed: $e')));
+      return report;
+    },
     now: DateTime.now,
     needsNetwork: false,
     lastSynced: settings.lastSynced,

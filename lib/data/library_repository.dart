@@ -210,6 +210,44 @@ class LibraryRepository {
         bookmark: bookmark == null ? const Value.absent() : Value(bookmark),
       ));
 
+  /// Files here that belong to books of this device's own (not an
+  /// Audiobookshelf server's, whose audio stays on its server), for
+  /// hashing and sending. [hashed]: those with a hash, or those without.
+  Future<List<BookFile>> ownFilesHere({required bool hashed}) async {
+    final server = {for (final b in await (_db.select(_db.books)..where((b) => b.deleted.equals(false) & b.serverId.isNotNull())).get()) b.id};
+    final rows = await (_db.select(_db.bookFiles)
+          ..where((f) => f.deleted.equals(false) & f.localPath.isNotNull() & (hashed ? f.sha256.isNotNull() : f.sha256.isNull())))
+        .get();
+    return [for (final r in rows) if (!server.contains(r.bookId)) _bookFileFromRow(r)];
+  }
+
+  /// Records a file's hash (synced, so the other devices can ask for it).
+  Future<void> setFileHash(String fileId, String sha256) async {
+    final hlc = await _stamp();
+    await _db.transaction(() => _tracked('bookFile', fileId, hlc, () async {
+          await (_db.update(_db.bookFiles)..where((f) => f.id.equals(fileId))).write(BookFilesCompanion(
+            sha256: Value(sha256),
+            updatedAt: Value(hlc.toString()),
+            updatedBy: Value(_clock.deviceId),
+          ));
+        }));
+  }
+
+  /// A file's audio isn't on this device any more (locally only).
+  Future<void> clearFileLocation(String fileId) =>
+      (_db.update(_db.bookFiles)..where((f) => f.id.equals(fileId))).write(const BookFilesCompanion(localPath: Value(null), bookmark: Value(null)));
+
+  /// Hashes of every file and picture the library knows, deleted ones
+  /// too (until their records are cleared), so nothing still wanted is
+  /// swept from the sync folder.
+  Future<Set<String>> knownHashes() async {
+    final rows = await _db.customSelect(
+      'SELECT sha256 AS h FROM book_files WHERE sha256 IS NOT NULL UNION SELECT sha256 AS h FROM art WHERE sha256 != \'\'',
+      readsFrom: {_db.bookFiles, _db.art},
+    ).get();
+    return {for (final r in rows) r.data['h'] as String};
+  }
+
   Future<List<BookFile>> getBookFiles(String bookId) async {
     final rows = await (_db.select(_db.bookFiles)
           ..where((f) => f.bookId.equals(bookId) & f.deleted.equals(false))
@@ -248,6 +286,20 @@ class LibraryRepository {
             deleted: const Value(false),
           ))));
   }
+
+  /// Every picture of every book that isn't a deleted one.
+  Future<List<BookArt>> allArt() async {
+    final rows = await (_db.select(_db.art)..where((a) => a.deleted.equals(false))).get();
+    return [
+      for (final r in rows)
+        if (ArtKind.values.asNameMap()[r.kind] case final kind?) BookArt(bookId: r.bookId, kind: kind, sha256: r.sha256, localPath: r.localPath),
+    ];
+  }
+
+  /// Where a picture that came from another device is on this one
+  /// (locally only).
+  Future<void> setArtLocalPath(String bookId, ArtKind kind, String? path) =>
+      (_db.update(_db.art)..where((a) => a.bookId.equals(bookId) & a.kind.equals(kind.name))).write(ArtCompanion(localPath: Value(path)));
 
   /// Removes one of a book's pictures (a tombstone, so it syncs).
   Future<void> deleteArt(String bookId, ArtKind kind) async {
@@ -445,6 +497,10 @@ class LibraryRepository {
     await _db.transaction(() => _tracked('device', id, hlc, () => _db.into(_db.devices).insertOnConflictUpdate(DevicesCompanion.insert(
         id: id, name: name, updatedAt: hlc.toString(), updatedBy: _clock.deviceId, deleted: const Value(false)))));
   }
+
+  /// Clears out deletions older than 90 days ([SyncRecords.compact]).
+  Future<int> compactDeleted(DateTime now) =>
+      _db.transaction(() => _records.compact(now.subtract(const Duration(days: 90))));
 
   /// Queues the whole library to be sent, for a new place to sync through.
   Future<void> queueEverything() => _db.transaction(_records.queueEverything);

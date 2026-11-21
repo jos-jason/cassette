@@ -64,9 +64,8 @@ class AudioChecker {
   /// The IDs of [books] whose audio is missing. Books from an
   /// Audiobookshelf server aren't: they stream or download (and one whose
   /// download went streams again). A book that came from another device
-  /// through sync ([AudioStatus.remoteOnly]) is, until its audio can be
-  /// downloaded (sync's next slice): finding the file, or importing it,
-  /// gives it its audio.
+  /// through sync ([AudioStatus.remoteOnly]) is, until its audio is
+  /// downloaded from the sync folder, found, or imported.
   Future<Set<String>> missing(List<Book> books, Map<String, List<BookFile>> files) async => {
         for (final b in books)
           if (!b.isFromServer && (b.audioStatus != AudioStatus.local || !await isAvailable(files[b.id] ?? const []))) b.id,

@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
+import '../../sync/file_sync.dart';
 import '../../sync/sync_providers.dart';
 import '../../sync/sync_service.dart';
+import '../library/format.dart';
 
 /// Sync: where this device syncs through, how the last sync went, what
 /// this device is called, and the other devices.
@@ -53,7 +55,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: Text(
               'Keep your library the same on all your devices: books, places, bookmarks, colors and collections. '
-              'Audio and pictures don\'t sync yet.',
+              'Audio and pictures go through the folder too.',
               style: muted,
             ),
           ),
@@ -75,8 +77,29 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             if (service != null)
               ValueListenableBuilder<SyncStatus>(
                 valueListenable: service.status,
-                builder: (context, status, _) => _StatusTile(status: status, waiting: waiting, onSync: service.syncNow),
+                builder: (context, status, _) => _StatusTile(
+                  status: status,
+                  waiting: waiting,
+                  onSync: () async {
+                    unawaited(ref.read(fileSyncProvider)?.run(force: true));
+                    await service.syncNow();
+                  },
+                ),
               ),
+            if (ref.watch(settingsProvider).awayTooLong)
+              ListTile(
+                leading: Icon(Icons.history_toggle_off, color: theme.colorScheme.error),
+                title: const Text('This device was offline for a long time'),
+                subtitle: const Text('Books or collections you deleted on your other devices may have come back. Check your library.'),
+                trailing: TextButton(
+                  onPressed: () {
+                    ref.read(settingsProvider).awayTooLong = false;
+                    setState(() {});
+                  },
+                  child: const Text('OK'),
+                ),
+              ),
+            const _FilesTile(),
           ],
           const Divider(),
           ListTile(
@@ -131,6 +154,61 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     );
     controller.dispose();
     if (name != null) await ref.read(deviceNameProvider.notifier).set(name);
+  }
+}
+
+/// What's being sent, with a pause button, and the folder's size.
+class _FilesTile extends ConsumerStatefulWidget {
+  const _FilesTile();
+
+  @override
+  ConsumerState<_FilesTile> createState() => _FilesTileState();
+}
+
+class _FilesTileState extends ConsumerState<_FilesTile> {
+  @override
+  Widget build(BuildContext context) {
+    final files = ref.watch(fileSyncProvider);
+    if (files == null) return const SizedBox.shrink();
+    final settings = ref.watch(settingsProvider);
+    final space = ref.watch(syncFolderSpaceProvider).value;
+    final theme = Theme.of(context);
+    return ValueListenableBuilder<FileSyncStatus>(
+      valueListenable: files.status,
+      builder: (context, s, _) {
+        final lines = <String>[
+          if (s.phase == FilePhase.hashing) 'Getting audio ready…',
+          if (s.phase == FilePhase.sending || s.phase == FilePhase.waiting)
+            'Sending ${s.filesLeft} file${s.filesLeft == 1 ? '' : 's'}, ${formatBytes(s.bytesLeft)} left'
+                '${s.why == null ? '' : ' · ${s.why}'}',
+          if (s.phase == FilePhase.failing && s.error != null) s.error!,
+          if (s.phase == FilePhase.failing && s.retryAt != null) 'Trying again later.',
+          if (space != null) 'Folder: ${formatBytes(space)} of audio and pictures',
+        ];
+        return ListTile(
+          leading: Icon(s.phase == FilePhase.failing ? Icons.warning_amber_outlined : Icons.cloud_upload_outlined,
+              color: s.phase == FilePhase.failing ? theme.colorScheme.error : null),
+          title: Text(switch (s.phase) {
+            FilePhase.idle => 'Audio and pictures are up to date',
+            FilePhase.hashing => 'Getting ready',
+            FilePhase.sending => 'Sending files',
+            FilePhase.waiting => s.why ?? 'Waiting',
+            FilePhase.failing => 'Couldn\'t send files',
+          }),
+          subtitle: lines.isEmpty ? null : Text(lines.join('\n')),
+          trailing: s.phase == FilePhase.idle && !settings.uploadsPaused
+              ? null
+              : TextButton(
+                  onPressed: () {
+                    settings.uploadsPaused = !settings.uploadsPaused;
+                    if (!settings.uploadsPaused) unawaited(files.run(force: true));
+                    setState(() {});
+                  },
+                  child: Text(settings.uploadsPaused ? 'Resume' : 'Pause'),
+                ),
+        );
+      },
+    );
   }
 }
 

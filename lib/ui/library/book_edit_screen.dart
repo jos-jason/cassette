@@ -13,6 +13,8 @@ import '../common/color_picker.dart';
 import 'relink_flow.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../../sources/abs/server_details.dart';
+import '../../sync/sync_providers.dart';
+import 'download_from_sync.dart';
 
 /// Genres offered by the Swift app's editor.
 const genreOptions = ['Fantasy', 'Sci-Fi', 'Romance', 'Thriller', 'Non-Fiction', 'Horror', 'Mystery', 'Biography', 'Historical', 'Comedy'];
@@ -230,9 +232,13 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
               child: ListTile(
                 leading: Icon(Icons.link_off, color: theme.colorScheme.onErrorContainer),
                 title: Text('No audio on this device', style: TextStyle(color: theme.colorScheme.onErrorContainer)),
-                trailing: TextButton(onPressed: () => findFileFor(context, ref, widget.book), child: const Text('Find the file…')),
+                trailing: Wrap(children: [
+                  if (ref.watch(fileSyncProvider) != null) DownloadFromSyncButton(book: widget.book),
+                  TextButton(onPressed: () => findFileFor(context, ref, widget.book), child: const Text('Find the file…')),
+                ]),
               ),
             ),
+          if (ref.watch(fileSyncProvider) != null && !widget.book.isFromServer) NoUploadSwitch(bookId: widget.book.id),
           if (widget.book.isFromServer) _serverNote(theme),
           const _Section('Book info'),
           _Field(controller: title, label: 'Title', error: title.text.trim().isEmpty ? 'A book needs a title' : null),

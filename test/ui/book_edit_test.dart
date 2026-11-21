@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cassette/data/database.dart';
 import 'package:cassette/data/file_store.dart';
 import 'package:cassette/data/library_repository.dart';
+import 'package:cassette/data/settings.dart';
 import 'package:cassette/domain/models.dart';
 import 'package:cassette/providers.dart';
 import 'package:cassette/sync/engine/clock.dart';
@@ -11,6 +12,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Book book(String id, {String series = '', String? text}) => Book(
       id: id,
@@ -70,9 +72,12 @@ void main() {
       tmp.deleteSync(recursive: true);
     });
     await tester.runAsync(() => repo.saveBook(book('a').copyWith(genre: 'Audiobooks')));
+    SharedPreferences.setMockInitialValues({});
+    final settings = (await tester.runAsync(Settings.load))!;
 
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        settingsProvider.overrideWithValue(settings),
         libraryRepositoryProvider.overrideWithValue(repo),
         fileStoreProvider.overrideWithValue(FileStore(tmp)),
         missingBooksProvider.overrideWith((ref) async => const <String>{}),

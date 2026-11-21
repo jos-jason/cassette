@@ -44,7 +44,10 @@ class SyncRecords {
           if (key == deletedField || e.field(key) != null) key: value,
     };
     if (changed.isEmpty) return null;
-    if (e.wholeRecord) {
+    // A record brought back after it was deleted goes out whole: a
+    // device that already cleared the old deletion has nothing of it.
+    final revived = before != null && before[deletedField] == true && after[deletedField] != true;
+    if (e.wholeRecord || revived) {
       for (final MapEntry(:key, :value) in after.entries) {
         if (key == deletedField || e.field(key) != null) changed[key] = value;
       }
@@ -205,6 +208,54 @@ class SyncRecords {
         }, hlc);
       }
     }
+  }
+
+  /// What must be gone before a record can be: its children.
+  static const _children = {
+    'book': [('book_files', 'book_id'), ('progress_entries', 'book_id'), ('bookmarks', 'book_id'), ('art', 'book_id'), ('group_books', 'book_id')],
+    'group': [('group_books', 'group_id')],
+  };
+
+  /// Drops records deleted before [olderThan], with their field clocks:
+  /// nothing changed them since, and nothing still belongs to them. A
+  /// device that was away longer than this, and still holds an edit of
+  /// one, can bring it back. Children first. Returns how many went.
+  Future<int> compact(DateTime olderThan) async {
+    final cutoff = olderThan.millisecondsSinceEpoch;
+    var removed = 0;
+    for (final name in const ['groupBook', 'bookmark', 'progress', 'bookFile', 'art', 'book', 'group']) {
+      final e = syncEntityByName[name]!;
+      final marks = await (_db.select(_db.fieldClocks)
+            ..where((c) => c.entity.equals(name) & c.field.equals(deletedField) & c.value.equals('1')))
+          .get();
+      for (final m in marks) {
+        if (Hlc.parse(m.hlc).millis >= cutoff) continue;
+        final row = await _db.customSelect(
+          'SELECT deleted, updated_at FROM "${e.table}" WHERE ${_where(e)}',
+          variables: _keyVars(e, m.entityId),
+          readsFrom: {_table(e)},
+        ).getSingleOrNull();
+        if (row != null) {
+          if (row.data['deleted'] != 1) continue;
+          try {
+            if (Hlc.parse(row.data['updated_at'] as String).millis >= cutoff) continue;
+          } on FormatException {
+            continue;
+          }
+          var hasChildren = false;
+          for (final (table, column) in _children[name] ?? const <(String, String)>[]) {
+            final any = await _db.customSelect('SELECT 1 FROM "$table" WHERE "$column" = ? LIMIT 1',
+                variables: [Variable<String>(m.entityId)], readsFrom: {_db.allTables.firstWhere((t) => t.actualTableName == table)}).get();
+            if (any.isNotEmpty) hasChildren = true;
+          }
+          if (hasChildren) continue;
+          await _db.customUpdate('DELETE FROM "${e.table}" WHERE ${_where(e)}', variables: _keyVars(e, m.entityId), updates: {_table(e)});
+        }
+        await (_db.delete(_db.fieldClocks)..where((c) => c.entity.equals(name) & c.entityId.equals(m.entityId))).go();
+        removed++;
+      }
+    }
+    return removed;
   }
 
   /// Queues every record to be sent again, each field at its own clock

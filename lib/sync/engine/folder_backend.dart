@@ -10,6 +10,7 @@ import 'change.dart';
 ///
 /// ```
 /// <folder>/devices/<device ID>.jsonl   one change per line
+/// <folder>/blobs/<sha256>              audio and pictures, named by hash
 /// ```
 ///
 /// Each device appends only to its own file, so two devices never write
@@ -18,8 +19,12 @@ import 'change.dart';
 /// file this device has read; a line still being copied in (no newline
 /// yet) waits for the next pull.
 ///
+/// A file is copied in as `blobs/<sha256>.part` and renamed when it's
+/// all there, so a half-copied file never has its real name; a stopped
+/// copy carries on from the part. The reader checks the hash.
+///
 /// This is the first part of Phase 9: picking the folder on iPhone and
-/// Android, pictures and audio, and compaction come later.
+/// Android comes later.
 class FolderSyncBackend implements SyncBackend {
   FolderSyncBackend(this.root, this.deviceId);
 
@@ -30,6 +35,10 @@ class FolderSyncBackend implements SyncBackend {
   String get id => 'folder:${root.path}';
 
   Directory get _devices => Directory('${root.path}/devices');
+
+  Directory get _blobs => Directory('${root.path}/blobs');
+
+  File _blob(String sha256) => File('${_blobs.path}/$sha256');
 
   File get _own => File('${_devices.path}/$deviceId.jsonl');
 
@@ -98,6 +107,60 @@ class FolderSyncBackend implements SyncBackend {
       }
     }
     return PullPage(changes, jsonEncode(offsets), more: more);
+  }
+
+  @override
+  Future<bool> hasFile(String sha256) async {
+    await _check();
+    return _blob(sha256).exists();
+  }
+
+  @override
+  Future<void> uploadFile(String sha256, File file, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async {
+    await _check();
+    final dest = _blob(sha256);
+    if (await dest.exists()) return;
+    await _blobs.create(recursive: true);
+    final part = File('${dest.path}.part');
+    final size = await file.length();
+    var have = await part.exists() ? await part.length() : 0;
+    if (have > size) have = 0;
+    onBytes?.call(have);
+    await copyOnto(file, part, have, onBytes: onBytes, cancelled: cancelled);
+    await part.rename(dest.path);
+  }
+
+  @override
+  Future<void> downloadFile(String sha256, File part, {void Function(int bytes)? onBytes, bool Function()? cancelled}) async {
+    await _check();
+    final source = _blob(sha256);
+    if (!await source.exists()) throw SyncFileMissing(sha256);
+    await part.parent.create(recursive: true);
+    final size = await source.length();
+    var have = await part.exists() ? await part.length() : 0;
+    if (have > size) have = 0;
+    onBytes?.call(have);
+    await copyOnto(source, part, have, onBytes: onBytes, cancelled: cancelled);
+  }
+
+  @override
+  Future<List<StoredFile>> listFiles() async {
+    await _check();
+    if (!await _blobs.exists()) return const [];
+    final out = <StoredFile>[];
+    await for (final f in _blobs.list(followLinks: false)) {
+      if (f is! File) continue;
+      final name = f.uri.pathSegments.last;
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(name)) continue;
+      out.add(StoredFile(name, await f.length(), await f.lastModified()));
+    }
+    return out;
+  }
+
+  @override
+  Future<void> deleteFile(String sha256) async {
+    await _check();
+    if (await _blob(sha256).exists()) await _blob(sha256).delete();
   }
 
   static Future<List<int>> _read(File f, int from, int to) async {

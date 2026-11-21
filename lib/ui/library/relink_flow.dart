@@ -12,6 +12,7 @@ import '../../library/importer.dart';
 import '../../library/relink.dart';
 import '../../platform/native_files.dart';
 import '../../providers.dart';
+import '../../sync/sync_providers.dart';
 import 'format.dart';
 import 'import_flow.dart';
 
@@ -23,18 +24,33 @@ import 'import_flow.dart';
 /// find its file.
 Future<void> offerRelink(BuildContext context, WidgetRef ref, Book book) async {
   ref.invalidate(missingBooksProvider);
-  final find = await showDialog<bool>(
+  final files = ref.read(fileSyncProvider);
+  final syncs = files != null && !book.isFromServer;
+  final choice = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text('"${book.title}" has no audio here'),
-      content: const Text('Its place and bookmarks are kept. Find its file to listen again.'),
+      content: Text(syncs
+          ? 'Its place and bookmarks are kept. Download its audio from your sync folder, or find its file on this device.'
+          : 'Its place and bookmarks are kept. Find its file to listen again.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Find the file…')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        if (syncs) TextButton(onPressed: () => Navigator.pop(context, 'download'), child: const Text('Download')),
+        FilledButton(onPressed: () => Navigator.pop(context, 'find'), child: const Text('Find the file…')),
       ],
     ),
   );
-  if (find == true && context.mounted) await findFileFor(context, ref, book);
+  if (!context.mounted) return;
+  if (choice == 'download') {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(SnackBar(content: Text('Downloading "${book.title}"…')));
+    final problem = await files!.downloadBook(book);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(problem ?? '"${book.title}" is ready to play.')));
+    ref.invalidate(missingBooksProvider);
+  } else if (choice == 'find') {
+    await findFileFor(context, ref, book);
+  }
 }
 
 /// Pick [book]'s file (or files), check them, and relink.

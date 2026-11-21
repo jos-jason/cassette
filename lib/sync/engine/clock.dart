@@ -13,6 +13,9 @@ class SyncClock {
 
   Hlc get last => _last;
 
+  /// This device's time.
+  DateTime get now => _now();
+
   Hlc tick() => _last = _last.send(_now());
 
   void observe(Hlc remote) => _last = _last.receive(remote, _now());

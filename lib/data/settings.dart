@@ -112,6 +112,22 @@ class Settings {
       };
   set lastSynced(DateTime? v) => v == null ? _prefs.remove(_lastSyncedKey) : _prefs.setInt(_lastSyncedKey, v.millisecondsSinceEpoch);
 
+  /// Books whose audio this device doesn't send to the sync folder.
+  Set<String> get noUploadBooks => (_prefs.getStringList(_noUploadKey) ?? const []).toSet();
+  set noUploadBooks(Set<String> v) => _prefs.setStringList(_noUploadKey, v.toList());
+
+  /// Sending audio to the sync folder is paused.
+  bool get uploadsPaused => _prefs.getBool(_uploadsPausedKey) ?? false;
+  set uploadsPaused(bool v) => _prefs.setBool(_uploadsPausedKey, v);
+
+  /// This device was offline for longer than deletions are kept, so
+  /// something deleted elsewhere may have come back. Cleared when read.
+  bool get awayTooLong => _prefs.getBool(_awayKey) ?? false;
+  set awayTooLong(bool v) => _prefs.setBool(_awayKey, v);
+
+  static const _noUploadKey = 'no_upload_books';
+  static const _uploadsPausedKey = 'uploads_paused';
+  static const _awayKey = 'away_too_long';
   static const _syncFolderKey = 'sync_folder';
   static const _deviceNameKey = 'device_name';
   static const _lastSyncedKey = 'last_synced';

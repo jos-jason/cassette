@@ -14,7 +14,7 @@ import 'records.dart';
 
 /// What one [SyncEngine.sync] did.
 class SyncReport {
-  const SyncReport({required this.sent, required this.received, required this.applied});
+  const SyncReport({required this.sent, required this.received, required this.applied, this.cleared = 0});
 
   /// Changes sent from this device.
   final int sent;
@@ -25,8 +25,11 @@ class SyncReport {
   /// Fetched changes that changed something here.
   final int applied;
 
+  /// Deleted records, more than 90 days old, that were cleared out.
+  final int cleared;
+
   @override
-  String toString() => 'SyncReport(sent $sent, received $received, applied $applied)';
+  String toString() => 'SyncReport(sent $sent, received $received, applied $applied, cleared $cleared)';
 }
 
 /// Sends this device's changes and merges everyone else's (plan §3).
@@ -59,7 +62,11 @@ class SyncEngine {
     await repo.ensureClock();
     final sent = await _push();
     final (received, applied) = await _pull();
-    return SyncReport(sent: sent, received: received, applied: applied);
+    // Once everything here has been sent, deletions old enough to be
+    // known everywhere can go (plan §3: tombstones last 90 days).
+    final waiting = await (_db.select(_db.changeLog)..limit(1)).get();
+    final cleared = waiting.isEmpty ? await repo.compactDeleted(clock.now) : 0;
+    return SyncReport(sent: sent, received: received, applied: applied, cleared: cleared);
   }
 
   /// The change log's changes as they'll be sent: only synced fields, and
