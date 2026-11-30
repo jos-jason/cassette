@@ -31,7 +31,7 @@ Future<void> offerRelink(BuildContext context, WidgetRef ref, Book book) async {
     builder: (context) => AlertDialog(
       title: Text('"${book.title}" has no audio here'),
       content: Text(syncs
-          ? 'Its place and bookmarks are kept. Download its audio from your sync folder, or find its file on this device.'
+          ? 'Its place and bookmarks are kept. Download its audio from your other devices, or find its file on this device.'
           : 'Its place and bookmarks are kept. Find its file to listen again.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),

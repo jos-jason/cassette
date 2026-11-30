@@ -7,7 +7,7 @@ import '../../sync/sync_providers.dart';
 import 'format.dart';
 
 /// "Download" for a book that came from another device through sync: its
-/// audio is fetched from the sync folder (when that device has sent it).
+/// audio is fetched from the server or folder (when that device has sent it).
 class DownloadFromSyncButton extends ConsumerWidget {
   const DownloadFromSyncButton({super.key, required this.book});
 
@@ -58,7 +58,7 @@ class _NoUploadSwitchState extends ConsumerState<NoUploadSwitch> {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: const Text('Don\'t send this book\'s audio'),
-      subtitle: const Text('Keeps it out of the sync folder. Your other devices will still see the book.'),
+      subtitle: const Text('Keeps it off the server or sync folder. Your other devices will still see the book.'),
       value: off,
       onChanged: (v) {
         final set = settings.noUploadBooks;

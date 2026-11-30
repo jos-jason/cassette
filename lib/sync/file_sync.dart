@@ -11,6 +11,7 @@ import '../media/metadata/audio_metadata.dart';
 import '../sources/abs/abs_downloads.dart' show DownloadProgress, onMobileDataOnly;
 import 'engine/backend.dart';
 import 'engine/folder_backend.dart';
+import 'sync_service.dart' show describeSyncError;
 
 enum FilePhase {
   /// Nothing to send.
@@ -74,6 +75,7 @@ class FileSync {
     this.mobileDataOnly = onMobileDataOnly,
     this.excluded,
     this.paused,
+    this.prepare,
     DateTime Function()? now,
     this.firstRetry = const Duration(seconds: 30),
     this.maxRetry = const Duration(minutes: 15),
@@ -93,6 +95,10 @@ class FileSync {
 
   /// Whether sending audio is paused.
   final bool Function()? paused;
+
+  /// Done before talking to the backend: a server's sign-in is checked
+  /// here, since a run-out one would look like an empty server.
+  final Future<void> Function()? prepare;
   final DateTime Function() now;
   final Duration firstRetry;
   final Duration maxRetry;
@@ -140,6 +146,7 @@ class FileSync {
     if (_retryAt case final at? when now().isBefore(at)) return;
     try {
       status.value = const FileSyncStatus(phase: FilePhase.hashing);
+      await prepare?.call();
       await _hash();
       await _fetchArt();
       await _send();
@@ -295,7 +302,10 @@ class FileSync {
   }
 
   /// Bytes the backend holds, for the Sync screen.
-  Future<int> spaceUsed() async => (await backend.listFiles()).fold<int>(0, (s, f) => s + f.size);
+  Future<int> spaceUsed() async {
+    await prepare?.call();
+    return (await backend.listFiles()).fold<int>(0, (s, f) => s + f.size);
+  }
 
   // MARK: Downloading a book's audio
 
@@ -332,6 +342,7 @@ class FileSync {
     if (files.isEmpty || files.any((f) => f.sha256 == null)) return _notSent;
     _set(book.id, const DownloadProgress(done: 0, total: 0));
     try {
+      await prepare?.call();
       for (final f in files) {
         if (!await backend.hasFile(f.sha256!)) {
           _set(book.id, null);
@@ -379,7 +390,7 @@ class FileSync {
     }
   }
 
-  static const _notSent = 'This book\'s audio hasn\'t reached the sync folder yet. Open Cassette on the device that has it, and it will be sent.';
+  static const _notSent = 'This book\'s audio hasn\'t been sent yet. Open Cassette on the device that has it, and it will be.';
 
   /// Stops a download and throws away what it got.
   void cancel(String bookId) {
@@ -435,5 +446,6 @@ String describeFileError(Object e) => switch (e) {
       SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there?",
       FileSystemException(:final message, :final osError) =>
         osError?.errorCode == 28 ? 'There isn\'t enough space.' : 'Couldn\'t use a file: ${osError?.message ?? message}.',
-      _ => 'Sending files stopped with an error: $e',
+      // The server's and the network's, in the same words as for sync.
+      _ => describeSyncError(e),
     };

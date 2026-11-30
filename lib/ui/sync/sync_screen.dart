@@ -10,6 +10,7 @@ import '../../sync/file_sync.dart';
 import '../../sync/sync_providers.dart';
 import '../../sync/sync_service.dart';
 import '../library/format.dart';
+import 'server_sign_in.dart';
 
 /// Sync: where this device syncs through, how the last sync went, what
 /// this device is called, and the other devices.
@@ -39,6 +40,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     final folder = ref.watch(syncFolderProvider);
+    final account = ref.watch(pbAccountProvider);
     final service = ref.watch(syncServiceProvider);
     final name = ref.watch(deviceNameProvider);
     final me = ref.watch(settingsProvider).deviceId;
@@ -55,11 +57,17 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: Text(
               'Keep your library the same on all your devices: books, places, bookmarks, colors and collections. '
-              'Audio and pictures go through the folder too.',
+              'Audio and pictures go there too.',
               style: muted,
             ),
           ),
-          if (folder == null) ...[
+          if (folder == null && account == null) ...[
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('Sync through a Cassette server'),
+              subtitle: const Text('A server you or a friend runs. You need an account on it.'),
+              onTap: () => openServerSignIn(context),
+            ),
             ListTile(
               leading: const Icon(Icons.folder_shared_outlined),
               title: const Text('Sync through a folder'),
@@ -68,12 +76,31 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
               onTap: () => _chooseFolder(context),
             ),
           ] else ...[
-            ListTile(
-              leading: const Icon(Icons.folder_shared_outlined),
-              title: const Text('Folder'),
-              subtitle: Text(folder),
-              trailing: TextButton(onPressed: () => ref.read(syncFolderProvider.notifier).set(null), child: const Text('Stop syncing')),
-            ),
+            if (account != null)
+              ListTile(
+                leading: const Icon(Icons.dns_outlined),
+                title: const Text('Server'),
+                subtitle: Text('${account.url}\n${account.email}'),
+                isThreeLine: true,
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'More',
+                  onSelected: (v) {
+                    if (v == 'signin') openServerSignIn(context, again: account);
+                    if (v == 'signout') _signOut(context);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'signin', child: Text('Sign in again…')),
+                    PopupMenuItem(value: 'signout', child: Text('Sign out')),
+                  ],
+                ),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.folder_shared_outlined),
+                title: const Text('Folder'),
+                subtitle: Text(folder!),
+                trailing: TextButton(onPressed: () => ref.read(syncFolderProvider.notifier).set(null), child: const Text('Stop syncing')),
+              ),
             if (service != null)
               ValueListenableBuilder<SyncStatus>(
                 valueListenable: service.status,
@@ -100,6 +127,17 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 ),
               ),
             const _FilesTile(),
+            SwitchListTile(
+              secondary: const Icon(Icons.wifi),
+              title: const Text('Audio on Wi-Fi only'),
+              subtitle: const Text('On mobile data, sending and downloading audio waits. This also applies to Audiobookshelf downloads.'),
+              value: ref.watch(settingsProvider).downloadOnWifiOnly,
+              onChanged: (v) {
+                ref.read(settingsProvider).downloadOnWifiOnly = v;
+                setState(() {});
+                if (!v) unawaited(ref.read(fileSyncProvider)?.run(force: true));
+              },
+            ),
           ],
           const Divider(),
           ListTile(
@@ -120,6 +158,21 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text('Your library stays on this device and on the server. Changes made here won\'t reach your other devices until you sign in again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (yes == true) await ref.read(pbAccountProvider.notifier).signOut();
   }
 
   Future<void> _chooseFolder(BuildContext context) async {
@@ -173,9 +226,15 @@ class _FilesTileState extends ConsumerState<_FilesTile> {
     final settings = ref.watch(settingsProvider);
     final space = ref.watch(syncFolderSpaceProvider).value;
     final theme = Theme.of(context);
-    return ValueListenableBuilder<FileSyncStatus>(
-      valueListenable: files.status,
-      builder: (context, s, _) {
+    final sync = ref.watch(syncServiceProvider);
+    return ListenableBuilder(
+      listenable: Listenable.merge([files.status, sync?.status]),
+      builder: (context, _) {
+        final s = files.status.value;
+        // While sync itself isn't working, nothing can be said to be up
+        // to date: the line above says what's wrong.
+        final phase = sync?.status.value.phase;
+        if (s.phase == FilePhase.idle && (phase == SyncPhase.failing || phase == SyncPhase.offline)) return const SizedBox.shrink();
         final lines = <String>[
           if (s.phase == FilePhase.hashing) 'Getting audio ready…',
           if (s.phase == FilePhase.sending || s.phase == FilePhase.waiting)
@@ -183,7 +242,7 @@ class _FilesTileState extends ConsumerState<_FilesTile> {
                 '${s.why == null ? '' : ' · ${s.why}'}',
           if (s.phase == FilePhase.failing && s.error != null) s.error!,
           if (s.phase == FilePhase.failing && s.retryAt != null) 'Trying again later.',
-          if (space != null) 'Folder: ${formatBytes(space)} of audio and pictures',
+          if (space != null) 'Stored there: ${formatBytes(space)} of audio and pictures',
         ];
         return ListTile(
           leading: Icon(s.phase == FilePhase.failing ? Icons.warning_amber_outlined : Icons.cloud_upload_outlined,

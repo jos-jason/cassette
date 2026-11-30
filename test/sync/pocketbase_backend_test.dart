@@ -33,9 +33,19 @@ class FakeChanges {
   var info = <String, dynamic>{'app': 'cassette', 'schema': supportedServerSchema};
   var requests = 0;
 
-  PbClient client(String user, {String? token}) => PbClient(Uri.parse('http://pb.test'), client: MockClient(_handle))
+  /// Accounts that can sign in: email to (password, user ID).
+  final accounts = <String, (String, String)>{};
+
+  /// Tokens that no longer work.
+  final revoked = <String>{};
+  var tooManyTries = false;
+  var _renewals = 0;
+
+  PbClient client(String user, {String? token}) => PbClient(Uri.parse('http://pb.test'), client: httpClient)
     ..token = token ?? 'tok-$user'
     ..userId = user;
+
+  late final http.Client httpClient = MockClient(_handle);
 
   Future<http.Response> _handle(http.Request r) async {
     requests++;
@@ -49,7 +59,7 @@ class FakeChanges {
 
   String? _user(http.Request r) {
     final t = r.headers['Authorization'];
-    return t != null && t.startsWith('tok-') ? t.substring(4) : null;
+    return t != null && t.startsWith('tok-') && !revoked.contains(t) ? t.substring(4).split('#').first : null;
   }
 
   /// null when it's fine, else the error body.
@@ -70,6 +80,17 @@ class FakeChanges {
     final path = r.url.path;
     if (r.method == 'GET' && path == '/api/cassette/info') return _json(info);
     final user = _user(r);
+    if (path == '/api/collections/users/auth-with-password') {
+      if (tooManyTries) return _json({'message': 'slow down'}, 429);
+      final body = jsonDecode(r.body) as Map;
+      final account = accounts[body['identity']];
+      if (account == null || account.$1 != body['password']) return _json({'message': 'Failed to authenticate.'}, 400);
+      return _json({'token': 'tok-${account.$2}', 'record': {'id': account.$2}});
+    }
+    if (path == '/api/collections/users/auth-refresh') {
+      if (user == null) return _json({'message': 'The request requires valid record authorization token.'}, 401);
+      return _json({'token': 'tok-$user#${++_renewals}', 'record': {'id': user}});
+    }
     if (r.method == 'POST' && path == '/api/batch') {
       if (!batchEnabled) return _json({'message': 'batch disabled'}, 403);
       final reqs = ((jsonDecode(r.body) as Map)['requests'] as List).cast<Map<String, dynamic>>();

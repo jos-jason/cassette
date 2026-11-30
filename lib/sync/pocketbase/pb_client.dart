@@ -30,9 +30,10 @@ class PbClient {
   String? token;
   String? userId;
 
-  static const requestTimeout = Duration(minutes: 2);
+  /// Reads a kept sign-in before the first request that needs it.
+  Future<String?> Function()? loadToken;
 
-  Map<String, String> get _auth => {'Authorization': ?token};
+  static const requestTimeout = Duration(minutes: 2);
 
   Uri uri(String path, [Map<String, String>? query]) =>
       base.replace(path: '${base.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
@@ -43,7 +44,7 @@ class PbClient {
 
   /// Like [json], for an answer that may be a list (the batch API's is).
   Future<Object?> jsonAny(String method, String path, {Map<String, String>? query, Object? body}) async {
-    final req = http.Request(method, uri(path, query))..headers.addAll(_auth);
+    final req = http.Request(method, uri(path, query));
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
@@ -54,14 +55,13 @@ class PbClient {
   Future<Map<String, dynamic>> multipart(String path,
       {required Map<String, String> fields, required String fileField, required String filename, required List<int> bytes}) async {
     final req = http.MultipartRequest('POST', uri(path))
-      ..headers.addAll(_auth)
       ..fields.addAll(fields)
       ..files.add(http.MultipartFile.fromBytes(fileField, bytes, filename: filename));
     return _decode(await _send(req)) as Map<String, dynamic>;
   }
 
   Future<List<int>> bytes(String path, {Map<String, String>? query}) async {
-    final res = await _send(http.Request('GET', uri(path, query))..headers.addAll(_auth));
+    final res = await _send(http.Request('GET', uri(path, query)));
     if (res.statusCode != 200) throw PbException(res.statusCode, utf8.decode(res.bodyBytes, allowMalformed: true));
     return res.bodyBytes;
   }
@@ -73,8 +73,11 @@ class PbClient {
     userId = (r['record'] as Map)['id'] as String;
   }
 
-  Future<http.Response> _send(http.BaseRequest req) async =>
-      http.Response.fromStream(await _http.send(req).timeout(requestTimeout)).timeout(requestTimeout);
+  Future<http.Response> _send(http.BaseRequest req) async {
+    if (token == null && loadToken != null) token = await loadToken!();
+    if (token case final t?) req.headers['Authorization'] = t;
+    return http.Response.fromStream(await _http.send(req).timeout(requestTimeout)).timeout(requestTimeout);
+  }
 
   Object? _decode(http.Response res) {
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);

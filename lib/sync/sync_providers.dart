@@ -11,6 +11,7 @@ import 'engine/backend.dart';
 import 'engine/folder_backend.dart';
 import 'engine/sync_engine.dart';
 import 'file_sync.dart';
+import 'pocketbase/pb_account.dart';
 import 'sync_service.dart';
 
 /// The kind of device this is, as the other devices name it until it's
@@ -35,9 +36,13 @@ class SyncFolderNotifier extends Notifier<String?> {
 
   /// Syncs through [folder] from now on (null: stops syncing). A new
   /// folder gets the whole library, not only what changes from now on.
+  /// A device syncs through one place: this signs out of a server.
   Future<void> set(String? folder) async {
     if (folder == state) return;
-    if (folder != null) await ref.read(libraryRepositoryProvider).queueEverything();
+    if (folder != null) {
+      await ref.read(libraryRepositoryProvider).queueEverything();
+      await ref.read(pbAccountProvider.notifier).signOut();
+    }
     ref.read(settingsProvider).syncFolder = folder;
     ref.read(settingsProvider).lastSynced = null;
     state = folder;
@@ -46,6 +51,53 @@ class SyncFolderNotifier extends Notifier<String?> {
 
 /// The folder this device syncs through; null when it doesn't sync.
 final syncFolderProvider = NotifierProvider<SyncFolderNotifier, String?>(SyncFolderNotifier.new);
+
+/// Where the server sign-in is kept (the keychain; memory in tests).
+final pbTokenStoreProvider = Provider<PbTokenStore>((ref) => SecurePbTokenStore());
+
+class PbAccountNotifier extends Notifier<PbAccount?> {
+  @override
+  PbAccount? build() => PbAccount.fromJson(ref.watch(settingsProvider).serverAccount);
+
+  /// Syncs with [account] from now on. A new server (or account) gets the
+  /// whole library; signing in again to the same one doesn't.
+  Future<void> signedIn(PbAccount account, String token) async {
+    final before = state;
+    await ref.read(pbTokenStoreProvider).write(account, token);
+    if (before == null || !before.isSame(account)) {
+      if (before != null) await ref.read(pbTokenStoreProvider).delete(before);
+      await ref.read(libraryRepositoryProvider).queueEverything();
+      ref.read(settingsProvider).lastSynced = null;
+      await ref.read(syncFolderProvider.notifier).set(null);
+    }
+    ref.read(settingsProvider).serverAccount = account.toJson();
+    // A new object, so the session starts over with the new sign-in even
+    // when it's the same account again.
+    state = PbAccount(url: account.url, email: account.email, userId: account.userId);
+  }
+
+  /// Stops syncing with the server. The library stays on this device and
+  /// on the server.
+  Future<void> signOut() async {
+    final account = state;
+    if (account == null) return;
+    await ref.read(pbTokenStoreProvider).delete(account);
+    ref.read(settingsProvider).serverAccount = null;
+    ref.read(settingsProvider).lastSynced = null;
+    state = null;
+  }
+}
+
+/// The server this device syncs with; null when it doesn't.
+final pbAccountProvider = NotifierProvider<PbAccountNotifier, PbAccount?>(PbAccountNotifier.new);
+
+final pbSessionProvider = Provider<PbSession?>((ref) {
+  final account = ref.watch(pbAccountProvider);
+  if (account == null) return null;
+  final session = PbSession(account, ref.watch(pbTokenStoreProvider));
+  ref.onDispose(session.close);
+  return session;
+});
 
 class DeviceNameNotifier extends Notifier<String> {
   @override
@@ -73,6 +125,7 @@ final waitingChangesProvider = StreamProvider<int>(
 
 /// Where this device syncs; null when it doesn't.
 final syncBackendProvider = Provider<SyncBackend?>((ref) {
+  if (ref.watch(pbSessionProvider) case final session?) return session.backend;
   final folder = ref.watch(syncFolderProvider);
   if (folder == null) return null;
   return FolderSyncBackend(Directory(folder), ref.watch(settingsProvider).deviceId);
@@ -83,7 +136,9 @@ final fileSyncProvider = Provider<FileSync?>((ref) {
   final backend = ref.watch(syncBackendProvider);
   if (backend == null) return null;
   final settings = ref.read(settingsProvider);
+  final session = ref.watch(pbSessionProvider);
   final files = FileSync(
+    prepare: session?.prepare,
     repo: ref.watch(libraryRepositoryProvider),
     store: ref.watch(fileStoreProvider),
     backend: backend,
@@ -114,6 +169,7 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
   if (backend == null || files == null) return null;
   final settings = ref.watch(settingsProvider);
   final repo = ref.watch(libraryRepositoryProvider);
+  final session = ref.watch(pbSessionProvider);
   final engine = SyncEngine(
     db: ref.watch(databaseProvider),
     repo: repo,
@@ -122,6 +178,7 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
   );
   final service = SyncService(
     runSync: () async {
+      await session?.prepare();
       // Away for longer than deletions are kept: something deleted
       // elsewhere may come back (shown once on the Sync screen).
       final last = settings.lastSynced;
@@ -139,7 +196,7 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
       return report;
     },
     now: DateTime.now,
-    needsNetwork: false,
+    needsNetwork: session != null,
     lastSynced: settings.lastSynced,
     onSynced: (at) => settings.lastSynced = at,
   );

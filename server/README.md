@@ -20,7 +20,10 @@ without it the app says the server doesn't look like a Cassette server.
 Accounts are invite-only: nobody can register themselves (the migration
 turns that off). Create each account in the admin UI at
 http://127.0.0.1:8090/_/ under `users`, and give the person their email
-and password. First make yourself an admin with
+and password. In the app: Sync → Sync through a Cassette server.
+
+Sign-ins last 60 days and the app renews its own each time it syncs.
+Changing someone's password signs their devices out. First make yourself an admin with
 `pocketbase superuser upsert you@example.com <password> --dir=pb_data`.
 
 ## Collections so far

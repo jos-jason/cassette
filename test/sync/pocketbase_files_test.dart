@@ -6,6 +6,7 @@ import 'package:cassette/domain/models.dart';
 import 'package:cassette/sync/engine/backend.dart';
 import 'package:cassette/sync/file_sync.dart';
 import 'package:cassette/sync/pocketbase/blob_transfer.dart';
+import 'package:cassette/sync/pocketbase/pb_account.dart';
 import 'package:cassette/sync/pocketbase/pb_client.dart';
 import 'package:cassette/sync/pocketbase/pocketbase_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +153,21 @@ void main() {
     macFiles.dispose();
     await phone.close();
     await mac.close();
+  });
+
+  test('with a run-out sign-in nothing is asked of the server, and it\'s said plainly', () async {
+    final meta = MemorySyncBackend();
+    final phone = Device('phone', meta, now: () => DateTime.utc(2026, 11, 29));
+    final store = FileStore(Directory(p.join(dir.path, 'out'))..createSync());
+    final files = FileSync(
+        repo: phone.repo, store: store, backend: backend(), prepare: () async => throw const SignInNeeded(), mobileDataOnly: () async => false);
+    await files.run();
+    expect(files.status.value.phase, FilePhase.failing);
+    expect(files.status.value.error, 'Your sign-in to the server has run out. Sign in again.');
+    expect(pb.blobs, isEmpty);
+    await expectLater(files.spaceUsed(), throwsA(isA<SignInNeeded>()));
+    files.dispose();
+    await phone.close();
   });
 
   // The real server, when there is one (see server/README.md).

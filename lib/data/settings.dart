@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -101,6 +102,20 @@ class Settings {
   String? get syncFolder => _prefs.getString(_syncFolderKey);
   set syncFolder(String? v) => v == null ? _prefs.remove(_syncFolderKey) : _prefs.setString(_syncFolderKey, v);
 
+  /// The Cassette server account this device syncs with (JSON, no
+  /// secrets), or null.
+  Object? get serverAccount {
+    final s = _prefs.getString(_serverAccountKey);
+    if (s == null) return null;
+    try {
+      return jsonDecode(s);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  set serverAccount(Object? v) => v == null ? _prefs.remove(_serverAccountKey) : _prefs.setString(_serverAccountKey, jsonEncode(v));
+
   /// What the other devices call this one ("from your iPhone"), or null
   /// for the kind of device it is.
   String? get deviceName => _prefs.getString(_deviceNameKey);
@@ -129,6 +144,7 @@ class Settings {
   static const _uploadsPausedKey = 'uploads_paused';
   static const _awayKey = 'away_too_long';
   static const _syncFolderKey = 'sync_folder';
+  static const _serverAccountKey = 'sync_server';
   static const _deviceNameKey = 'device_name';
   static const _lastSyncedKey = 'last_synced';
   static const _wifiOnlyKey = 'download_wifi_only';

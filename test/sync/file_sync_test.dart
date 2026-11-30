@@ -146,7 +146,7 @@ void main() {
     await syncBoth(); // Hashes aren't known yet: nothing's been through FileSync.
     final b = (await mac.repo.getBook('b'))!;
     expect(await macFiles.canDownload(b), isFalse);
-    expect(await macFiles.downloadBook(b), contains('hasn\'t reached the sync folder'));
+    expect(await macFiles.downloadBook(b), contains('hasn\'t been sent yet'));
 
     await phoneFiles.run();
     await syncBoth();
