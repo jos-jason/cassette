@@ -1,8 +1,11 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models.dart';
 import '../../providers.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import '../library/book_tile.dart';
 import '../library/cassette_spine.dart' show SpineDepthLines;
 import 'add_to_collection.dart';
@@ -22,72 +25,57 @@ class CollectionsScreen extends ConsumerWidget {
     final authors = auto.where((g) => g.autoGroupType == AutoGroupType.author).toList();
     final empty = manual.isEmpty && series.isEmpty && authors.isEmpty;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Collections'),
-        actions: [
-          IconButton(
+    final simple = ref.watch(libraryLookProvider).simple;
+    final sections = [
+      if (manual.isNotEmpty) ('Your Collections', manual),
+      if (series.isNotEmpty) ('Series', series),
+      if (authors.isNotEmpty) ('Authors', authors),
+    ];
+
+    return LargeTitlePage(
+      title: 'Collections',
+      grouped: simple && !empty,
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: BarButton(
             tooltip: 'New collection',
-            icon: const Icon(Icons.create_new_folder_outlined),
+            icon: CupertinoIcons.folder_badge_plus,
             onPressed: () => createCollection(context, ref),
           ),
-        ],
-      ),
+        ),
+      ],
       body: empty
-          ? const _Empty()
-          : ListView(padding: const EdgeInsets.only(bottom: 16), children: [
-              if (manual.isNotEmpty) ...[
-                const _Header('Your collections'),
-                for (final g in manual) CollectionTile(group: g),
-              ],
-              if (series.isNotEmpty) ...[
-                const _Header('Series'),
-                for (final g in series) CollectionTile(group: g),
-              ],
-              if (authors.isNotEmpty) ...[
-                const _Header('Authors'),
-                for (final g in authors) CollectionTile(group: g),
-              ],
-            ]),
+          ? const EmptyState(
+              icon: Icon(CupertinoIcons.folder),
+              title: 'No collections yet',
+              caption: 'Make one with the folder button, or add a book from its menu. '
+                  'Books that share a series or an author are collected automatically.',
+            )
+          : Builder(
+              builder: (context) => ListView(
+                // Room for the floating bars the list scrolls under.
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 16),
+                children: [
+                  for (final (title, groups) in sections) ...[
+                    if (simple)
+                      SectionHeader(title)
+                    else
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                        child: Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                    for (final (i, g) in groups.indexed)
+                      if (simple)
+                        GroupedRow(first: i == 0, last: i == groups.length - 1, indent: 90, child: CollectionTile(group: g))
+                      else
+                        CollectionTile(group: g),
+                  ],
+                ],
+              ),
+            ),
     );
   }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.folder_outlined, size: 64, color: theme.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text('No collections yet', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            'Make one with the folder button, or add a book from its ⋮ menu. '
-            'Books that share a series or an author are collected automatically.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-        child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
-      );
 }
 
 /// A collection row: a 2×2 grid of its first covers, its name and size.
@@ -107,7 +95,7 @@ class CollectionTile extends ConsumerWidget {
         ));
     if (!ref.watch(libraryLookProvider).simple) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 28, 0),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
         child: _CollectionCassette(
           group: group,
           bookIds: ids,
@@ -116,11 +104,16 @@ class CollectionTile extends ConsumerWidget {
         ),
       );
     }
+    final secondary = CassettePalette.of(context).secondary;
     return ListTile(
+      contentPadding: const EdgeInsets.only(left: 20, right: 8, top: 2, bottom: 2),
       leading: CoverGrid(bookIds: ids, size: 56),
+      titleTextStyle: Theme.of(context).textTheme.titleMedium,
       title: Text(group.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text('${ids.length} book${ids.length == 1 ? '' : 's'}'),
-      trailing: manual ? _CollectionMenu(group: group) : const Icon(Icons.chevron_right),
+      trailing: manual
+          ? _CollectionMenu(group: group)
+          : Padding(padding: const EdgeInsets.only(right: 12), child: Icon(CupertinoIcons.chevron_forward, size: 16, color: secondary)),
       onLongPress: manual ? () => _CollectionMenu.show(context, ref, group) : null,
       onTap: open,
     );
@@ -197,13 +190,14 @@ class CoverGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+    final c = CassettePalette.of(context);
+    final fill = c.secondary.withValues(alpha: 0.15);
     if (bookIds.isEmpty) {
       return Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-        child: Icon(Icons.folder, size: size * 0.4, color: theme.colorScheme.outline),
+        decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8)),
+        child: Icon(CupertinoIcons.folder_fill, size: size * 0.45, color: c.secondary),
       );
     }
     final cell = (size - 2) / 2;
@@ -215,7 +209,10 @@ class CoverGrid extends ConsumerWidget {
           for (var i = 0; i < 4; i++)
             i < bookIds.length
                 ? BookCover(file: ref.watch(coverFileProvider(bookIds[i])), size: cell, radius: 0)
-                : SizedBox.square(dimension: cell, child: ColoredBox(color: theme.colorScheme.surfaceContainerHighest)),
+                : SizedBox.square(
+                    dimension: cell,
+                    child: ColoredBox(color: fill, child: Icon(CupertinoIcons.book_fill, size: cell * 0.4, color: c.secondary)),
+                  ),
         ]),
       ),
     );
@@ -229,15 +226,25 @@ class _CollectionMenu extends ConsumerWidget {
   final BookGroup group;
 
   static Future<void> show(BuildContext context, WidgetRef ref, BookGroup group) async {
-    final choice = await showModalBottomSheet<_CollectionAction>(
-      context: context,
-      showDragHandle: true,
+    final choice = await showCassetteSheet<_CollectionAction>(
+      context,
+      dragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(group.name, style: Theme.of(context).textTheme.titleMedium)),
-          ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(context, _CollectionAction.rename)),
-          ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete collection'), onTap: () => Navigator.pop(context, _CollectionAction.delete)),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(group.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+            GroupedSection(children: [
+              ActionRow(icon: CupertinoIcons.pencil, label: 'Rename', onTap: () => Navigator.pop(context, _CollectionAction.rename)),
+              ActionRow(
+                icon: CupertinoIcons.trash,
+                label: 'Delete collection',
+                destructive: true,
+                onTap: () => Navigator.pop(context, _CollectionAction.delete),
+              ),
+            ]),
+          ]),
+        ),
       ),
     );
     if (context.mounted) await act(context, ref, group, choice);
@@ -257,7 +264,8 @@ class _CollectionMenu extends ConsumerWidget {
             content: const Text('Only the collection goes. Its books stay in your library.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+              FilledButton(
+                  style: destructiveButtonStyle(context), onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
             ],
           ),
         );
@@ -270,11 +278,11 @@ class _CollectionMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => PopupMenuButton<_CollectionAction>(
         tooltip: 'More',
-        icon: const Icon(Icons.more_vert),
+        icon: Icon(CupertinoIcons.ellipsis, size: 18, color: CassettePalette.of(context).secondary),
         onSelected: (c) => act(context, ref, group, c),
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: _CollectionAction.rename, child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
-          PopupMenuItem(value: _CollectionAction.delete, child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete collection'))),
+        itemBuilder: (context) => [
+          PopupMenuItem(value: _CollectionAction.rename, child: menuRow(context, CupertinoIcons.pencil, 'Rename')),
+          PopupMenuItem(value: _CollectionAction.delete, child: menuRow(context, CupertinoIcons.trash, 'Delete collection', destructive: true)),
         ],
       );
 }

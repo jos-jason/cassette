@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,7 +133,7 @@ class _Cover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => file == null
-      ? SizedBox(width: 50, child: Icon(Icons.menu_book, size: 24, color: color.withValues(alpha: 0.5)))
+      ? SizedBox(width: 50, child: Icon(CupertinoIcons.book_fill, size: 24, color: color.withValues(alpha: 0.5)))
       // The whole cover, top to bottom, at its own shape.
       : Image.file(file!, fit: BoxFit.fitHeight, cacheHeight: 180, errorBuilder: (_, _, _) => const SizedBox(width: 50));
 }
@@ -226,7 +227,7 @@ class _PlayButton extends StatelessWidget {
               width: 28,
               height: 28,
               decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: color.withValues(alpha: 0.8), width: 1.2)),
-              child: Icon(Icons.play_arrow_rounded, size: 16, color: color),
+              child: Icon(CupertinoIcons.play_fill, size: 12, color: color),
             ),
           ),
         ),

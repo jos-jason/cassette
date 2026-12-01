@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 /// Lets audiobook files and folders be dragged onto the window to add
@@ -79,7 +80,7 @@ class _ImportDropTargetState extends State<ImportDropTarget> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.file_download_outlined, size: 64, color: theme.colorScheme.primary),
+                        Icon(CupertinoIcons.tray_arrow_down, size: 64, color: theme.colorScheme.primary),
                         const SizedBox(height: 12),
                         Text('Drop to add audiobooks', style: theme.textTheme.headlineSmall),
                         const SizedBox(height: 4),

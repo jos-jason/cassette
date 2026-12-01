@@ -4,15 +4,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../domain/models.dart';
+import 'ios_widgets.dart';
 
 /// Asks for a color: hue / saturation / brightness sliders, a hex field,
 /// and, when [cover] is given, "pick from cover" (tap the image), like the
 /// Swift app's CoverArtColorPicker. Returns null if cancelled.
 Future<Color?> showColorPicker(BuildContext context, {required String title, required Color initial, Uint8List? cover}) =>
-    showModalBottomSheet<Color>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    showCassetteSheet<Color>(
+      context,
+      dragHandle: true,
       builder: (_) => _ColorPickerSheet(title: title, initial: initial, cover: cover),
     );
 
@@ -68,13 +68,10 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
             ]),
             const SizedBox(height: 12),
             if (widget.cover != null)
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Sliders'), icon: Icon(Icons.tune)),
-                  ButtonSegment(value: true, label: Text('From cover'), icon: Icon(Icons.colorize)),
-                ],
-                selected: {fromCover},
-                onSelectionChanged: (v) => setState(() => fromCover = v.single),
+              CassetteSegmented<bool>(
+                segments: const {false: 'Sliders', true: 'From cover'},
+                selected: fromCover,
+                onChanged: (v) => setState(() => fromCover = v),
               ),
             const SizedBox(height: 12),
             if (fromCover)
@@ -102,7 +99,7 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
             const SizedBox(height: 8),
             TextField(
               controller: hex,
-              decoration: const InputDecoration(labelText: 'Hex', hintText: '#RRGGBB', border: OutlineInputBorder()),
+              decoration: const InputDecoration(labelText: 'Hex', hintText: '#RRGGBB'),
               onChanged: (v) {
                 final argb = parseHexColor(v);
                 if (argb != null) _set(HSVColor.fromColor(Color(argb)), updateHex: false);
@@ -112,7 +109,7 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
               const SizedBox(width: 8),
-              FilledButton(onPressed: () => Navigator.pop(context, color), child: const Text('Use color')),
+              FilledButton(onPressed: () => Navigator.pop(context, color), child: const Text('Use Color')),
             ]),
           ],
         ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,8 @@ import '../../playback/book_chapters.dart';
 import '../../providers.dart';
 import '../bookmarks/bookmark_widgets.dart';
 import '../cassette/cassette_view.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import 'chapters_sheet.dart';
 import 'player_settings_sheet.dart';
 import 'time_format.dart';
@@ -66,6 +69,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final handler = ref.watch(audioHandlerProvider);
     final settings = ref.watch(settingsProvider);
     final theme = Theme.of(context);
+    final c = CassettePalette.of(context);
 
     if (book == null) {
       return Scaffold(
@@ -85,15 +89,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: widget.docked ? null : IconButton(icon: const Icon(Icons.keyboard_arrow_down), tooltip: 'Close', onPressed: () => Navigator.pop(context)),
+        leading: widget.docked ? null : BarButton(icon: CupertinoIcons.chevron_back, tooltip: 'Close', onPressed: () => Navigator.pop(context)),
         actions: [
-          IconButton(
-            tooltip: 'Player settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () async {
-              await showPlayerSettings(context);
-              if (mounted) setState(() {}); // style, ticker, skip may have changed
-            },
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: BarButton(
+              tooltip: 'Player settings',
+              icon: CupertinoIcons.gear,
+              onPressed: () async {
+                await showPlayerSettings(context);
+                if (mounted) setState(() {}); // style, ticker, skip may have changed
+              },
+            ),
           ),
         ],
       ),
@@ -114,7 +121,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         : Card(
                             margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                             child: ListTile(
-                              leading: const Icon(Icons.cloud_sync_outlined),
+                              leading: const Icon(CupertinoIcons.cloud_download),
                               title: Text('Jump to ${formatClock(place)}?'),
                               subtitle: Text(switch (controller.newerPlaceFrom) {
                                 final name? => 'From your $name',
@@ -133,7 +140,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     child: Text(
                       book.title.toUpperCase(),
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.labelLarge?.copyWith(letterSpacing: 3, color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+                      style: theme.textTheme.labelLarge?.copyWith(fontSize: 13, letterSpacing: 3, color: c.label.withValues(alpha: 0.7)),
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -164,71 +171,98 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   const SizedBox(height: 8),
                   const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: _SeekBar()),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: 'Previous chapter',
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: () {
-                          controller.previousChapter();
-                          _bounce();
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton(
-                        tooltip: 'Back $skip seconds',
-                        iconSize: 32,
-                        icon: Icon(_backIcon(skip)),
-                        onPressed: () {
-                          controller.skipBackward();
-                          _bounce();
-                        },
-                      ),
-                      const SizedBox(width: 20),
-                      StreamBuilder<bool>(
-                        stream: handler.playingStream,
-                        initialData: handler.playing,
-                        builder: (_, snap) => IconButton.filledTonal(
-                          tooltip: snap.data! ? 'Pause' : 'Play',
-                          iconSize: 36,
-                          padding: const EdgeInsets.all(14),
-                          icon: Icon(snap.data! ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                          onPressed: controller.togglePlay, // the cassette bounces by itself
+                  // Back, play and forward as in the Swift app; the chapter
+                  // buttons (new here) sit quietly outside them.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous chapter',
+                          iconSize: 18,
+                          color: c.secondary,
+                          icon: const Icon(CupertinoIcons.chevron_left),
+                          onPressed: () {
+                            controller.previousChapter();
+                            _bounce();
+                          },
                         ),
-                      ),
-                      const SizedBox(width: 20),
-                      IconButton(
-                        tooltip: 'Forward $skip seconds',
-                        iconSize: 32,
-                        icon: Icon(_forwardIcon(skip)),
-                        onPressed: () {
-                          controller.skipForward();
-                          _bounce();
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton(
-                        tooltip: 'Next chapter',
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: () {
-                          controller.nextChapter();
-                          _bounce();
-                        },
-                      ),
-                    ],
+                        const SizedBox(width: 16),
+                        IconButton(
+                          tooltip: 'Back $skip seconds',
+                          iconSize: 28,
+                          color: c.label.withValues(alpha: 0.8),
+                          icon: const Icon(CupertinoIcons.backward_end_fill),
+                          onPressed: () {
+                            controller.skipBackward();
+                            _bounce();
+                          },
+                        ),
+                        const SizedBox(width: 36),
+                        StreamBuilder<bool>(
+                          stream: handler.playingStream,
+                          initialData: handler.playing,
+                          builder: (_, snap) => IconButton(
+                            tooltip: snap.data! ? 'Pause' : 'Play',
+                            iconSize: 28,
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size.square(64),
+                              backgroundColor: c.label.withValues(alpha: 0.1),
+                              side: BorderSide(color: c.label.withValues(alpha: 0.3)),
+                            ),
+                            icon: Icon(snap.data! ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill),
+                            onPressed: controller.togglePlay, // the cassette bounces by itself
+                          ),
+                        ),
+                        const SizedBox(width: 36),
+                        IconButton(
+                          tooltip: 'Forward $skip seconds',
+                          iconSize: 28,
+                          color: c.label.withValues(alpha: 0.8),
+                          icon: const Icon(CupertinoIcons.forward_end_fill),
+                          onPressed: () {
+                            controller.skipForward();
+                            _bounce();
+                          },
+                        ),
+                        const SizedBox(width: 16),
+                        IconButton(
+                          tooltip: 'Next chapter',
+                          iconSize: 18,
+                          color: c.secondary,
+                          icon: const Icon(CupertinoIcons.chevron_right),
+                          onPressed: () {
+                            controller.nextChapter();
+                            _bounce();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const _SleepIndicator(),
-                      IconButton(tooltip: 'Add bookmark', icon: const Icon(Icons.bookmark_add_outlined), onPressed: () => showBookmarkEditor(context)),
+                      IconButton(
+                        tooltip: 'Add bookmark',
+                        color: c.secondary,
+                        iconSize: 22,
+                        icon: const Icon(CupertinoIcons.bookmark),
+                        onPressed: () => showBookmarkEditor(context),
+                      ),
                       const SizedBox(width: 28),
-                      IconButton(tooltip: 'Bookmarks & chapters', icon: const Icon(Icons.format_list_bulleted), onPressed: () => showChapters(context)),
+                      IconButton(
+                        tooltip: 'Bookmarks & chapters',
+                        color: c.secondary,
+                        iconSize: 22,
+                        icon: const Icon(CupertinoIcons.list_bullet),
+                        onPressed: () => showChapters(context),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 20),
                   if (settings.showChapterTicker)
                     const Padding(padding: EdgeInsets.fromLTRB(32, 0, 32, 28), child: _ChapterTicker())
                   else
@@ -241,19 +275,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       ),
     );
   }
-
-  static IconData _backIcon(int s) => switch (s) {
-    5 => Icons.replay_5,
-    10 => Icons.replay_10,
-    30 => Icons.replay_30,
-    _ => Icons.replay,
-  };
-  static IconData _forwardIcon(int s) => switch (s) {
-    5 => Icons.forward_5,
-    10 => Icons.forward_10,
-    30 => Icons.forward_30,
-    _ => Icons.forward,
-  };
 }
 
 /// The cover in place of the cassette (tap the cassette), as in the
@@ -321,7 +342,13 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
         return Column(
           children: [
             SliderTheme(
-              data: SliderTheme.of(context).copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6)),
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                activeTrackColor: CassettePalette.of(context).label.withValues(alpha: 0.6),
+                inactiveTrackColor: CassettePalette.of(context).secondary.withValues(alpha: 0.2),
+                thumbColor: CassettePalette.of(context).label,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0),
+              ),
               child: Slider(
                 value: ms == 0 ? 0 : pos.inMilliseconds.clamp(0, ms).toDouble(),
                 max: ms == 0 ? 1 : ms.toDouble(),
@@ -360,7 +387,7 @@ class _ChapterTicker extends ConsumerWidget {
     final controller = ref.watch(playbackControllerProvider);
     final handler = ref.watch(audioHandlerProvider);
     final theme = Theme.of(context);
-    final style = theme.textTheme.labelLarge?.copyWith(letterSpacing: 3, color: theme.colorScheme.onSurface.withValues(alpha: 0.35));
+    final style = theme.textTheme.labelLarge?.copyWith(fontSize: 13, letterSpacing: 3, color: CassettePalette.of(context).label.withValues(alpha: 0.35));
     return SizedBox(
       height: 20,
       child: ValueListenableBuilder(
@@ -401,7 +428,7 @@ class _SleepIndicator extends ConsumerWidget {
           : Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ActionChip(
-                avatar: const Icon(Icons.bedtime_outlined, size: 18),
+                avatar: const Icon(CupertinoIcons.moon, size: 16),
                 label: SleepCountdown(until: at),
                 onPressed: () => showPlayerSettings(context),
               ),

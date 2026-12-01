@@ -1,13 +1,17 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
 import 'collections/collections_screen.dart';
+import 'common/cassette_icons.dart';
+import 'common/tab_bar.dart';
 import 'library/import_drop.dart';
 import 'library/import_flow.dart';
 import 'library/library_screen.dart';
 import 'player/mini_player_bar.dart';
 import 'player/player_screen.dart';
+import 'theme.dart';
 
 /// From this window width on (desktops, tablets in landscape) the home
 /// screen is laid out side by side: see [HomeScreen].
@@ -19,7 +23,7 @@ const dockedPlayerWidth = 400.0;
 
 /// The two tabs, Library and Collections, as in the Swift app.
 ///
-/// Narrow (phones): a tab bar at the bottom, with the mini player above
+/// Narrow (phones): a tab bar floating at the bottom, with the mini player above
 /// it; the player opens full screen.
 ///
 /// Wide (from [wideLayoutMinWidth]): a rail on the left, the tab in the
@@ -68,22 +72,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   );
 
   Widget _narrow() => Scaffold(
+    // The lists scroll under the floating bars, fading out, as in the
+    // Swift app.
+    extendBody: true,
     // Each tab keeps its own scroll position.
     body: IndexedStack(index: tab, children: _tabs),
-    bottomNavigationBar: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Padding(padding: EdgeInsets.fromLTRB(12, 0, 12, 8), child: MiniPlayerBar()),
-        NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
-          height: 64,
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.library_books_outlined), selectedIcon: Icon(Icons.library_books), label: 'Library'),
-            NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Collections'),
-          ],
-        ),
-      ],
+    bottomNavigationBar: Builder(
+      builder: (context) {
+        final page = CassettePalette.of(context).page;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [page.withValues(alpha: 0), page]),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(padding: EdgeInsets.fromLTRB(12, 12, 12, 8), child: MiniPlayerBar()),
+                CassetteTabBar(selected: tab, onSelected: (i) => setState(() => tab = i)),
+              ],
+            ),
+          ),
+        );
+      },
     ),
   );
 
@@ -99,8 +111,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onDestinationSelected: _select,
               labelType: NavigationRailLabelType.all,
               destinations: const [
-                NavigationRailDestination(icon: Icon(Icons.library_books_outlined), selectedIcon: Icon(Icons.library_books), label: Text('Library')),
-                NavigationRailDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: Text('Collections')),
+                NavigationRailDestination(icon: BooksIcon(), label: Text('Library')),
+                NavigationRailDestination(icon: Icon(CupertinoIcons.folder), selectedIcon: Icon(CupertinoIcons.folder_fill), label: Text('Collections')),
               ],
             ),
           ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +11,8 @@ import '../../domain/models.dart';
 import '../../media/metadata/audio_metadata.dart';
 import '../../providers.dart';
 import '../common/color_picker.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import 'relink_flow.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../../sources/abs/server_details.dart';
@@ -179,9 +182,9 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     final changed = server != null && shown.entries.any((e) => server.containsKey(e.key) && server[e.key] != e.value);
     final name = ref.watch(absServersProvider).where((s) => s.id == widget.book.serverId).firstOrNull?.displayName ?? 'its server';
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: ListTile(
-        leading: const Icon(Icons.cloud_outlined),
+        leading: const Icon(CupertinoIcons.cloud),
         title: Text('From $name'),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(changed ? 'Your changes stay in Cassette; the server keeps its own.' : 'Changes you make stay in Cassette; the server keeps its own.'),
@@ -211,213 +214,126 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     final theme = Theme.of(context);
     final canSave = title.text.trim().isNotEmpty && pictures != null && !saving;
     final genres = [...genreOptions, if (genre.isNotEmpty && !genreOptions.contains(genre)) genre];
+    final c = CassettePalette.of(context);
     return Scaffold(
+      backgroundColor: c.grouped,
       appBar: AppBar(
-        title: const Text('Edit book'),
-        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context, false)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(onPressed: canSave ? _save : null, child: const Text('Save')),
-          ),
-        ],
+        title: const Text('Edit Book'),
+        automaticallyImplyLeading: false,
+        leadingWidth: BarTextButton.leadingWidth,
+        leading: BarTextButton('Cancel', onPressed: () => Navigator.pop(context, false)),
+        actions: [BarTextButton('Save', onPressed: canSave ? _save : null)],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
           if (ref.watch(isMissingProvider(widget.book.id)))
             Card(
-              color: theme.colorScheme.errorContainer,
-              margin: const EdgeInsets.only(bottom: 8),
+              margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: ListTile(
-                leading: Icon(Icons.link_off, color: theme.colorScheme.onErrorContainer),
-                title: Text('No audio on this device', style: TextStyle(color: theme.colorScheme.onErrorContainer)),
+                leading: Icon(CupertinoIcons.exclamationmark_triangle, color: c.red),
+                title: const Text('No audio on this device'),
                 trailing: Wrap(children: [
                   if (ref.watch(fileSyncProvider) != null) DownloadFromSyncButton(book: widget.book),
                   TextButton(onPressed: () => findFileFor(context, ref, widget.book), child: const Text('Find the file…')),
                 ]),
               ),
             ),
-          if (ref.watch(fileSyncProvider) != null && !widget.book.isFromServer) NoUploadSwitch(bookId: widget.book.id),
+          if (ref.watch(fileSyncProvider) != null && !widget.book.isFromServer)
+            GroupedSection(children: [NoUploadSwitch(bookId: widget.book.id)]),
           if (widget.book.isFromServer) _serverNote(theme),
-          const _Section('Book info'),
-          _Field(controller: title, label: 'Title', error: title.text.trim().isEmpty ? 'A book needs a title' : null),
-          _Field(controller: subtitle, label: 'Subtitle'),
-          _Field(controller: author, label: 'Author'),
-          Row(children: [
-            Expanded(flex: 3, child: _Field(controller: series, label: 'Series')),
-            const SizedBox(width: 12),
-            Expanded(flex: 2, child: _Field(controller: bookNumber, label: 'Book number', hint: '1, 2.5, Prequel')),
+          GroupedSection(header: 'Book Info', children: [
+            _Field(controller: title, label: 'Title', error: title.text.trim().isEmpty ? 'A book needs a title' : null),
+            _Field(controller: subtitle, label: 'Subtitle'),
+            _Field(controller: author, label: 'Author'),
+            _Field(controller: series, label: 'Series'),
+            _Field(controller: bookNumber, label: 'Book number', hint: '1, 2.5, Prequel'),
           ]),
-          DropdownButtonFormField<String>(
-            initialValue: genre,
-            decoration: const InputDecoration(labelText: 'Genre', border: OutlineInputBorder()),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('None')),
-              for (final g in genres) DropdownMenuItem(value: g, child: Text(g)),
-            ],
-            onChanged: (v) => setState(() => genre = v ?? ''),
-          ),
-
-          const _Section('Cassette colors'),
-          _ColorRow(
-            label: 'Box color',
-            color: boxColor,
-            onPick: () => _pickColor(box: true),
-            onClear: () => setState(() => boxColor = null),
-          ),
-          _ColorRow(
-            label: 'Text color',
-            color: textColor,
-            onPick: () => _pickColor(box: false),
-            onClear: () => setState(() => textColor = null),
-          ),
-          if (textColor != null && series.text.trim().isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _applyTextColorToSeries,
-                icon: const Icon(Icons.format_paint_outlined),
-                label: const Text('Apply text color to the whole series'),
-              ),
+          GroupedSection(header: 'Genre', children: [
+            PickerRow<String>(
+              label: 'Genre',
+              value: genre,
+              options: {'': 'None', for (final g in genres) g: g},
+              onChanged: (v) => setState(() => genre = v),
             ),
-
+          ]),
+          GroupedSection(header: 'Cassette Box Color', children: [
+            SwitchRow(
+              title: 'Custom Color',
+              value: boxColor != null,
+              onChanged: (on) => setState(() => boxColor = on ? const Color(0xFF4D4D4D) : null),
+            ),
+            if (boxColor != null) _ColorRow(label: 'Box Color', color: boxColor!, onPick: () => _pickColor(box: true)),
+          ]),
+          GroupedSection(header: 'Cassette Text Color', children: [
+            SwitchRow(
+              title: 'Custom Text Color',
+              value: textColor != null,
+              onChanged: (on) => setState(() => textColor = on ? Colors.white : null),
+            ),
+            if (textColor != null) _ColorRow(label: 'Text Color', color: textColor!, onPick: () => _pickColor(box: false)),
+            if (textColor != null && series.text.trim().isNotEmpty)
+              ActionRow(icon: CupertinoIcons.paintbrush, label: 'Apply Text Color to Series', onTap: _applyTextColorToSeries),
+          ]),
           if (pictures case final pics?) ...[
-            const _Section('Pictures'),
-            _PictureRow(
-              label: 'Cover (square)',
-              help: 'Shown in the library and behind the cassette. Best at 1:1, e.g. 1000 × 1000.',
+            _pictureSection(
+              header: 'Cover Art (Square)',
+              footer: 'Standard audiobook cover art. Used in the library and as the cassette background.',
+              ratio: '1 : 1 (square, e.g. 1000 × 1000 px)',
+              what: 'Cover Image',
+              icon: CupertinoIcons.photo,
+              kind: ArtKind.cover,
               aspect: 1,
-              picture: pics[ArtKind.cover]!,
               fallback: pics[ArtKind.embedded]!.current,
-              onChoose: () => _choosePicture(ArtKind.cover),
-              onRemove: () => setState(() => pics[ArtKind.cover]!
-                ..replacement = null
-                ..removed = true),
             ),
-            _PictureRow(
-              label: 'Cassette cover',
-              help: 'Fills the cassette in the player. Best at 31:17, e.g. 1240 × 680.',
+            _pictureSection(
+              header: 'Cover Art (Cassette)',
+              footer: 'Sized to match the cassette drawn in the player view (310 × 170 pt).',
+              ratio: '31 : 17 (e.g. 1240 × 680 px)',
+              what: 'Cassette Cover',
+              icon: CupertinoIcons.rectangle,
+              kind: ArtKind.cassetteCover,
               aspect: 31 / 17,
-              picture: pics[ArtKind.cassetteCover]!,
-              onChoose: () => _choosePicture(ArtKind.cassetteCover),
-              onRemove: () => setState(() => pics[ArtKind.cassetteCover]!
-                ..replacement = null
-                ..removed = true),
             ),
-            _PictureRow(
-              label: 'Cassette box art',
-              help: 'The cassette box in the library. Best at 5.5:1, e.g. 1100 × 200.',
+            _pictureSection(
+              header: 'Cassette Box Art',
+              footer: 'An image to use as the full cassette box background in your library.',
+              ratio: '5.5 : 1 (e.g. 1100 × 200 px)',
+              what: 'Box Art',
+              icon: CupertinoIcons.photo_on_rectangle,
+              kind: ArtKind.boxArt,
               aspect: 5.5,
-              picture: pics[ArtKind.boxArt]!,
-              onChoose: () => _choosePicture(ArtKind.boxArt),
-              onRemove: () => setState(() => pics[ArtKind.boxArt]!
-                ..replacement = null
-                ..removed = true),
             ),
           ],
-
-          const _Section('Box art prompt'),
-          TextField(
-            controller: prompt,
-            minLines: 2,
-            maxLines: 6,
-            decoration: const InputDecoration(
-              hintText: 'The prompt you used, or plan to use, to make the box art',
-              border: OutlineInputBorder(),
-            ),
+          GroupedSection(
+            header: 'Box Art Prompt',
+            footer: 'Save the prompt you used (or plan to use) to generate your box art with AI.',
+            children: [
+              TextField(
+                controller: prompt,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(hintText: 'AI prompt used to generate art...'),
+              ),
+            ],
           ),
-          if (saving) ...[const SizedBox(height: 16), LinearProgressIndicator(color: theme.colorScheme.primary)],
+          if (saving) const Padding(padding: EdgeInsets.fromLTRB(36, 16, 36, 0), child: LinearProgressIndicator()),
         ],
       ),
     );
   }
-}
 
-class _Section extends StatelessWidget {
-  const _Section(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(0, 24, 0, 12),
-        child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
-      );
-}
-
-class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.label, this.hint, this.error});
-  final TextEditingController controller;
-  final String label;
-  final String? hint;
-  final String? error;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextField(
-          controller: controller,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(labelText: label, hintText: hint, errorText: error, border: const OutlineInputBorder()),
-        ),
-      );
-}
-
-class _ColorRow extends StatelessWidget {
-  const _ColorRow({required this.label, required this.color, required this.onPick, required this.onClear});
-  final String label;
-  final Color? color;
-  final VoidCallback onPick;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.colorScheme.outline),
-        ),
-        child: color == null ? Icon(Icons.auto_awesome, size: 18, color: theme.colorScheme.outline) : null,
-      ),
-      title: Text(label),
-      subtitle: Text(color == null ? 'Automatic' : hexColor(color!.toARGB32())),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (color != null) IconButton(tooltip: 'Use automatic', icon: const Icon(Icons.close), onPressed: onClear),
-        OutlinedButton(onPressed: onPick, child: Text(color == null ? 'Choose' : 'Change')),
-      ]),
-    );
-  }
-}
-
-class _PictureRow extends ConsumerWidget {
-  const _PictureRow({
-    required this.label,
-    required this.help,
-    required this.aspect,
-    required this.picture,
-    required this.onChoose,
-    required this.onRemove,
-    this.fallback,
-  });
-  final String label;
-  final String help;
-  final double aspect;
-  final _Picture picture;
-
-  /// Shown, dimmed, when there's no custom picture (the cover from import).
-  final BookArt? fallback;
-  final VoidCallback onChoose;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+  Widget _pictureSection({
+    required String header,
+    required String footer,
+    required String ratio,
+    required String what,
+    required IconData icon,
+    required ArtKind kind,
+    required double aspect,
+    BookArt? fallback,
+  }) {
+    final picture = pictures![kind]!;
     final store = ref.watch(fileStoreProvider);
     Widget? image;
     var dimmed = false;
@@ -429,43 +345,77 @@ class _PictureRow extends ConsumerWidget {
       image = Image.file(store.artFile(fallback!.localPath!), fit: BoxFit.cover);
       dimmed = true;
     }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: theme.textTheme.bodyLarge),
-        Text(dimmed ? '$help\nNow showing the cover found when the book was added.' : help, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 8),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              height: 72,
-              width: (72 * aspect).clamp(72, 240),
-              child: image == null
-                  ? ColoredBox(color: theme.colorScheme.surfaceContainerHighest, child: Icon(Icons.image_outlined, color: theme.colorScheme.outline))
-                  : Opacity(opacity: dimmed ? 0.5 : 1, child: image),
+    final height = aspect > 4 ? 56.0 : 80.0;
+    return GroupedSection(header: header, footer: footer, children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Text(
+          dimmed ? 'Recommended aspect ratio: $ratio\nNow showing the cover found when the book was added.' : 'Recommended aspect ratio: $ratio',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+      if (image != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: height * aspect),
+                child: AspectRatio(aspectRatio: aspect, child: Opacity(opacity: dimmed ? 0.5 : 1, child: image)),
+              ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Wrap(spacing: 8, runSpacing: 4, children: [
-              OutlinedButton.icon(
-                onPressed: onChoose,
-                icon: const Icon(Icons.photo_outlined),
-                label: Text(picture.isSet ? 'Replace' : 'Choose'),
-              ),
-              if (picture.isSet)
-                TextButton.icon(
-                  onPressed: onRemove,
-                  icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-                  label: Text('Remove', style: TextStyle(color: theme.colorScheme.error)),
-                ),
-            ]),
-          ),
-        ]),
-      ]),
-    );
+        ),
+      ActionRow(icon: icon, label: '${picture.isSet ? 'Replace' : 'Choose'} $what', onTap: () => _choosePicture(kind)),
+      if (picture.isSet)
+        ActionRow(
+          icon: CupertinoIcons.trash,
+          label: 'Remove $what',
+          destructive: true,
+          onTap: () => setState(() => picture
+            ..replacement = null
+            ..removed = true),
+        ),
+    ]);
   }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({required this.controller, required this.label, this.hint, this.error});
+  final TextEditingController controller;
+  final String label;
+  final String? hint;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controller,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: label, hintText: hint, errorText: error),
+      );
+}
+
+/// A chosen color; tap to change it.
+class _ColorRow extends StatelessWidget {
+  const _ColorRow({required this.label, required this.color, required this.onPick});
+  final String label;
+  final Color color;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        title: Text(label),
+        subtitle: Text(hexColor(color.toARGB32())),
+        trailing: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: CassettePalette.of(context).tertiary, width: 2)),
+        ),
+        onTap: onPick,
+      );
 }
 
 /// Keeps JPEG and PNG up to 4 MB as they are; anything else (HEIC from

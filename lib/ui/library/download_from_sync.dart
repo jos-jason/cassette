@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,7 +25,7 @@ class DownloadFromSyncButton extends ConsumerWidget {
         if (p != null && !p.failed) {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             Text(p.total > 0 ? '${formatBytes(p.done)} of ${formatBytes(p.total)}' : 'Starting…'),
-            IconButton(tooltip: 'Cancel', icon: const Icon(Icons.close), onPressed: () => files.cancel(book.id)),
+            IconButton(tooltip: 'Cancel', icon: const Icon(CupertinoIcons.xmark, size: 18), onPressed: () => files.cancel(book.id)),
           ]);
         }
         return TextButton(
@@ -56,7 +57,7 @@ class _NoUploadSwitchState extends ConsumerState<NoUploadSwitch> {
     final settings = ref.watch(settingsProvider);
     final off = settings.noUploadBooks.contains(widget.bookId);
     return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       title: const Text('Don\'t send this book\'s audio'),
       subtitle: const Text('Keeps it off the server or sync folder. Your other devices will still see the book.'),
       value: off,

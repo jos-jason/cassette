@@ -1,8 +1,12 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models.dart';
 import '../../providers.dart';
+import '../common/cassette_icons.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import '../library/book_tile.dart';
 import '../library/cassette_spine.dart';
 import '../player/mini_player_bar.dart';
@@ -29,50 +33,55 @@ class CollectionDetailScreen extends ConsumerWidget {
     final inGroup = [for (final id in group.bookIds) ?books[id]];
     final notInGroup = books.values.where((b) => !group.bookIds.contains(b.id)).toList();
 
+    final simple = ref.watch(libraryLookProvider).simple;
+    final c = CassettePalette.of(context);
+
     return Scaffold(
+      backgroundColor: simple && inGroup.isNotEmpty ? c.grouped : c.page,
       appBar: AppBar(
         title: Text(group.name),
         actions: [
           if (!auto)
-            IconButton(
-              tooltip: 'Add books',
-              icon: const Icon(Icons.add),
-              onPressed: notInGroup.isEmpty ? null : () => _addBooks(context, ref, group, notInGroup),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: BarButton(
+                tooltip: 'Add books',
+                icon: CupertinoIcons.add,
+                onPressed: notInGroup.isEmpty ? null : () => _addBooks(context, ref, group, notInGroup),
+              ),
             ),
         ],
       ),
       bottomNavigationBar: const SafeArea(minimum: EdgeInsets.fromLTRB(12, 0, 12, 12), child: MiniPlayerBar()),
       body: inGroup.isEmpty
-          ? Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.library_books_outlined, size: 64, color: Theme.of(context).colorScheme.outline),
-                const SizedBox(height: 16),
-                const Text('No books in this collection yet'),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: notInGroup.isEmpty ? null : () => _addBooks(context, ref, group, notInGroup),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add books'),
-                ),
-              ]),
+          ? EmptyState(
+              icon: const BooksIcon(),
+              title: 'No books in this collection yet',
+              action: FilledButton.icon(
+                onPressed: notInGroup.isEmpty ? null : () => _addBooks(context, ref, group, notInGroup),
+                icon: const Icon(CupertinoIcons.add),
+                label: const Text('Add books'),
+              ),
             )
-          : ListView(children: [
+          : ListView(padding: const EdgeInsets.only(bottom: 16), children: [
               if (auto)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Text(
-                    group.autoGroupType == AutoGroupType.series
-                        ? 'Every book whose series is "${group.name}", by book number.'
-                        : 'Every book by ${group.name}.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                SectionFooter(
+                  group.autoGroupType == AutoGroupType.series
+                      ? 'Every book whose series is "${group.name}", by book number.'
+                      : 'Every book by ${group.name}.',
                 ),
-              for (final b in inGroup)
-                if (ref.watch(libraryLookProvider).simple)
-                  BookTile(book: b, collectionId: auto ? null : group.id)
+              if (simple) const SizedBox(height: 12),
+              for (final (i, b) in inGroup.indexed)
+                if (simple)
+                  GroupedRow(
+                    first: i == 0,
+                    last: i == inGroup.length - 1,
+                    indent: 90,
+                    child: BookTile(book: b, collectionId: auto ? null : group.id),
+                  )
                 else
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 28, 0),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                     child: CassetteSpine(book: b, collectionId: auto ? null : group.id),
                   ),
             ]),
@@ -109,30 +118,44 @@ class _AddBooksScreenState extends ConsumerState<_AddBooksScreen> {
   @override
   Widget build(BuildContext context) {
     final books = [...widget.books]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    final secondary = CassettePalette.of(context).secondary;
     return Scaffold(
+      backgroundColor: CassettePalette.of(context).grouped,
       appBar: AppBar(
         title: Text('Add to ${widget.collection}'),
-        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context)),
+        automaticallyImplyLeading: false,
+        leadingWidth: BarTextButton.leadingWidth,
+        leading: BarTextButton('Cancel', onPressed: () => Navigator.pop(context)),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: selected.isEmpty ? null : () => Navigator.pop(context, selected),
-              child: Text(selected.isEmpty ? 'Add' : 'Add ${selected.length}'),
-            ),
-          ),
+          BarTextButton(selected.isEmpty ? 'Add' : 'Add ${selected.length}',
+              onPressed: selected.isEmpty ? null : () => Navigator.pop(context, selected)),
         ],
       ),
-      body: ListView(children: [
-        for (final b in books)
-          CheckboxListTile(
-            value: selected.contains(b.id),
-            onChanged: (v) => setState(() => v == true ? selected.add(b.id) : selected.remove(b.id)),
-            secondary: BookCover(file: ref.watch(coverFileProvider(b.id)), size: 44),
-            title: Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: b.author.isEmpty ? null : Text(b.author),
-          ),
-      ]),
+      body: ListView.builder(
+        padding: const EdgeInsets.only(top: 8, bottom: 32),
+        itemCount: books.length,
+        itemBuilder: (context, i) {
+          final b = books[i];
+          final on = selected.contains(b.id);
+          return GroupedRow(
+            first: i == 0,
+            last: i == books.length - 1,
+            indent: 78,
+            child: Semantics(
+              checked: on,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                onTap: () => setState(() => on ? selected.remove(b.id) : selected.add(b.id)),
+                leading: BookCover(file: ref.watch(coverFileProvider(b.id)), size: 44),
+                title: Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: b.author.isEmpty ? null : Text(b.author),
+                trailing: Icon(on ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+                    color: on ? CassettePalette.of(context).label : secondary),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

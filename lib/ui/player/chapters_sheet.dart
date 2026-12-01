@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,23 +8,26 @@ import '../../playback/book_chapters.dart';
 import '../../providers.dart';
 import '../bookmarks/bookmark_notes_screen.dart';
 import '../bookmarks/bookmark_widgets.dart';
+import '../common/cassette_icons.dart';
+import '../common/ios_widgets.dart';
+import '../library/book_tile.dart' show menuRow;
+import '../theme.dart';
 import 'time_format.dart';
 
 /// "Bookmarks & Chapters", as in the Swift app: bookmarks first (tap to
 /// jump, swipe to delete, long press or ⋮ to edit), then chapters with
 /// the one playing marked, opened scrolled to it.
-Future<void> showChapters(BuildContext context) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _BookmarksAndChapters(),
-    );
+Future<void> showChapters(BuildContext context) => showCassetteSheet<void>(
+  context,
+  builder: (_) => const _BookmarksAndChapters(),
+);
 
 class _BookmarksAndChapters extends ConsumerStatefulWidget {
   const _BookmarksAndChapters();
 
   @override
-  ConsumerState<_BookmarksAndChapters> createState() => _BookmarksAndChaptersState();
+  ConsumerState<_BookmarksAndChapters> createState() =>
+      _BookmarksAndChaptersState();
 }
 
 class _BookmarksAndChaptersState extends ConsumerState<_BookmarksAndChapters> {
@@ -44,69 +48,129 @@ class _BookmarksAndChaptersState extends ConsumerState<_BookmarksAndChapters> {
     final controller = ref.watch(playbackControllerProvider);
     final handler = ref.watch(audioHandlerProvider);
     final chapters = controller.chapters.value;
-    final bookmarks = ref.watch(currentBookmarksProvider).value ?? const <Bookmark>[];
+    final bookmarks =
+        ref.watch(currentBookmarksProvider).value ?? const <Bookmark>[];
     final theme = Theme.of(context);
 
-    Widget header(String text, {Widget? trailing}) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-          child: Row(children: [
-            Text(text, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
-            const Spacer(),
-            ?trailing,
-          ]),
-        );
-
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.8,
-      child: StreamBuilder<int?>(
-        stream: handler.positionStream.map((p) => chapterIndexAt(chapters, p)).distinct(),
-        initialData: chapterIndexAt(chapters, handler.position),
-        builder: (_, snap) => ListView(children: [
-          header(
-            'Bookmarks',
-            trailing: IconButton(
-              tooltip: 'Bookmark notes',
-              icon: const Icon(Icons.history_edu),
-              onPressed: bookmarks.isEmpty
-                  ? null
-                  : () {
-                      Navigator.pop(context);
-                      openBookmarkNotes(context);
-                    },
+    return FractionallySizedBox(
+      heightFactor: 0.94,
+      child: Column(
+        children: [
+          SheetHeader(
+            'Bookmarks & Chapters',
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: BarButton(
+                  tooltip: 'Bookmark notes',
+                  icon: null,
+                  onPressed: bookmarks.isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          openBookmarkNotes(context);
+                        },
+                  child: QuillIcon(
+                    size: 22,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+            trailing: BarTextButton(
+              'Done',
+              alignment: Alignment.centerRight,
+              onPressed: () => Navigator.pop(context),
             ),
           ),
-          if (bookmarks.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Text('No bookmarks yet. Tap the bookmark button while listening.', style: theme.textTheme.bodySmall),
+          Expanded(
+            child: StreamBuilder<int?>(
+              stream: handler.positionStream
+                  .map((p) => chapterIndexAt(chapters, p))
+                  .distinct(),
+              initialData: chapterIndexAt(chapters, handler.position),
+              builder: (_, snap) => ListView(
+                padding: const EdgeInsets.only(bottom: 32),
+                children: [
+                  const SectionHeader('Bookmarks'),
+                  if (bookmarks.isEmpty)
+                    GroupedRow(
+                      first: true,
+                      last: true,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                        child: Text(
+                          'No bookmarks yet — tap the bookmark button while playing',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: CassettePalette.of(context).secondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  for (final (i, b) in bookmarks.indexed)
+                    GroupedRow(
+                      first: i == 0,
+                      last: i == bookmarks.length - 1,
+                      indent: 56,
+                      child: _BookmarkRow(bookmark: b),
+                    ),
+                  if (chapters.isNotEmpty) ...[
+                    const SectionHeader('Chapters'),
+                    for (final (i, c) in chapters.indexed)
+                      GroupedRow(
+                        key: i == snap.data ? _currentChapter : null,
+                        first: i == 0,
+                        last: i == chapters.length - 1,
+                        indent: 56,
+                        color: i == snap.data
+                            ? theme.colorScheme.onSurface.withValues(alpha: 0.1)
+                            : null,
+                        child: _chapterRow(context, c, current: i == snap.data),
+                      ),
+                  ],
+                ],
+              ),
             ),
-          for (final b in bookmarks) _BookmarkRow(bookmark: b),
-          if (chapters.isNotEmpty) ...[
-            header('Chapters', trailing: Padding(padding: const EdgeInsets.only(right: 8), child: Text('${chapters.length}'))),
-            for (final (i, c) in chapters.indexed) _chapterRow(context, i, c, current: i == snap.data),
-          ],
-          const SizedBox(height: 16),
-        ]),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _chapterRow(BuildContext context, int i, Chapter c, {required bool current}) {
+  Widget _chapterRow(BuildContext context, Chapter c, {required bool current}) {
     final theme = Theme.of(context);
-    final color = current ? theme.colorScheme.primary : null;
+    final secondary = CassettePalette.of(context).secondary;
     return ListTile(
-      key: current ? _currentChapter : null,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       selected: current,
+      selectedTileColor: Colors.transparent,
+      horizontalTitleGap: 12,
       leading: SizedBox(
-        width: 28,
+        width: 24,
         child: current
-            ? Icon(Icons.volume_up_rounded, color: color, semanticLabel: 'Playing')
-            : Text('${i + 1}', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+            ? const Icon(
+                CupertinoIcons.speaker_2_fill,
+                size: 20,
+                semanticLabel: 'Playing',
+              )
+            : const Icon(CupertinoIcons.book_fill, size: 18),
       ),
-      title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: current ? const Text('Now playing') : null,
-      trailing: Text(formatClock(c.start),
-          style: theme.textTheme.bodySmall?.copyWith(color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+      title: Text(
+        c.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: current ? const TextStyle(fontWeight: FontWeight.w600) : null,
+      ),
+      subtitle: Text(
+        current
+            ? '${formatClock(c.start)}  ·  Now playing'
+            : formatClock(c.start),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: current ? theme.colorScheme.onSurface : secondary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
       onTap: () async {
         // As in the Swift app, picking a chapter also starts playback.
         final controller = ref.read(playbackControllerProvider);
@@ -131,28 +195,73 @@ class _BookmarkRow extends ConsumerWidget {
       key: ValueKey(b.id),
       direction: DismissDirection.endToStart,
       background: Container(
-        color: theme.colorScheme.errorContainer,
+        color: CassettePalette.of(context).red,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 24),
-        child: Icon(Icons.delete_outline, color: theme.colorScheme.onErrorContainer),
+        child: const Icon(CupertinoIcons.trash, color: Colors.white),
       ),
-      onDismissed: (_) => ref.read(playbackControllerProvider).deleteBookmark(b),
+      onDismissed: (_) =>
+          ref.read(playbackControllerProvider).deleteBookmark(b),
       child: ListTile(
-        leading: Icon(Icons.bookmark, color: color),
-        title: Text(b.label, style: TextStyle(color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: b.note.isEmpty ? null : Text(b.note, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(bookmarkTime(b.time), style: theme.textTheme.bodySmall),
-          PopupMenuButton<String>(
-            tooltip: 'More',
-            onSelected: (v) => _act(context, ref, v),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit bookmark'))),
-              PopupMenuItem(value: 'notes', child: ListTile(leading: Icon(Icons.history_edu), title: Text('View notes'))),
-              PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
-            ],
-          ),
-        ]),
+        contentPadding: const EdgeInsets.only(left: 20, right: 8),
+        horizontalTitleGap: 12,
+        leading: SizedBox(
+          width: 24,
+          child: Icon(CupertinoIcons.bookmark_fill, color: color, size: 20),
+        ),
+        title: Text(
+          b.label,
+          style: TextStyle(color: color),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: b.note.isEmpty
+            ? null
+            : Text(b.note, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(bookmarkTime(b.time), style: theme.textTheme.bodySmall),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              icon: Icon(
+                CupertinoIcons.ellipsis,
+                size: 18,
+                color: CassettePalette.of(context).secondary,
+              ),
+              onSelected: (v) => _act(context, ref, v),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: menuRow(
+                    context,
+                    CupertinoIcons.pencil,
+                    'Edit bookmark',
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'notes',
+                  child: Row(
+                    children: [
+                      const QuillIcon(size: 18),
+                      const SizedBox(width: 12),
+                      const Text('View notes'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: menuRow(
+                    context,
+                    CupertinoIcons.trash,
+                    'Delete',
+                    destructive: true,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
         onTap: () {
           ref.read(playbackControllerProvider).seek(b.time);
           Navigator.pop(context);

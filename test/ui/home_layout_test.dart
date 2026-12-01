@@ -7,6 +7,7 @@ import 'package:cassette/data/settings.dart';
 import 'package:cassette/domain/models.dart';
 import 'package:cassette/providers.dart';
 import 'package:cassette/sync/engine/clock.dart';
+import 'package:cassette/ui/common/tab_bar.dart';
 import 'package:cassette/ui/home_screen.dart';
 import 'package:cassette/ui/player/mini_player_bar.dart';
 import 'package:cassette/ui/player/player_screen.dart';
@@ -56,7 +57,7 @@ void main() {
 
   testWidgets('a phone-sized window has the tab bar at the bottom', (tester) async {
     await pumpHome(tester, const Size(400, 800));
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(CassetteTabBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(PlayerDock), findsNothing);
     await finish(tester);
@@ -65,7 +66,7 @@ void main() {
   testWidgets('a wide window has a rail, and pages open beside it', (tester) async {
     await pumpHome(tester, const Size(1200, 800));
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(CassetteTabBar), findsNothing);
 
     await tester.tap(find.text('Collections'));
     await settle(tester);
@@ -83,7 +84,7 @@ void main() {
     // The other tab kept its own page.
     await tester.tap(find.text('Library'));
     await settle(tester);
-    expect(find.text('Cassette'), findsOneWidget);
+    expect(find.text('Library'), findsNWidgets(2));
     await finish(tester);
   });
 

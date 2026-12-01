@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,10 +9,12 @@ import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_models.dart';
 import '../../sources/abs/abs_playback.dart';
 import '../../sources/abs/abs_providers.dart';
+import '../common/ios_widgets.dart';
 import '../player/player_screen.dart';
 import '../servers/server_errors.dart';
 import '../servers/servers_screen.dart';
 import '../sync/sync_screen.dart';
+import '../theme.dart';
 import 'book_tile.dart';
 import 'format.dart';
 
@@ -25,14 +28,14 @@ class LibrarySourceButton extends ConsumerWidget {
     final source = ref.watch(librarySourceProvider);
     final servers = ref.watch(absServersProvider);
     final title = switch (source) {
-      null => 'Cassette',
+      null => 'Library',
       final s => ref.watch(absLibrariesProvider(s.serverId)).value?.value?.where((l) => l.id == s.libraryId).firstOrNull?.name ??
           servers.where((x) => x.id == s.serverId).firstOrNull?.displayName ??
           'Server',
     };
     return MenuAnchor(
       menuChildren: [
-        _choice(context, ref, null, 'My library', Icons.library_books_outlined, source == null),
+        _choice(context, ref, null, 'My library', CupertinoIcons.device_phone_portrait, source == null),
         for (final server in servers) ...[
           const Divider(),
           Padding(
@@ -43,12 +46,12 @@ class LibrarySourceButton extends ConsumerWidget {
         ],
         const Divider(),
         MenuItemButton(
-          leadingIcon: const Icon(Icons.dns_outlined),
+          leadingIcon: const Icon(CupertinoIcons.rectangle_stack),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersScreen())),
           child: Text(servers.isEmpty ? 'Add an Audiobookshelf server…' : 'Audiobookshelf servers…'),
         ),
         MenuItemButton(
-          leadingIcon: const Icon(Icons.sync),
+          leadingIcon: const Icon(CupertinoIcons.arrow_2_circlepath),
           onPressed: () => openSyncScreen(context),
           child: const Text('Sync…'),
         ),
@@ -60,7 +63,8 @@ class LibrarySourceButton extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
-            const Icon(Icons.arrow_drop_down),
+            const SizedBox(width: 6),
+            Icon(CupertinoIcons.chevron_down, size: 18, color: CassettePalette.of(context).secondary),
           ]),
         ),
       ),
@@ -73,7 +77,7 @@ class LibrarySourceButton extends ConsumerWidget {
     if (libraries.isEmpty) {
       return [
         MenuItemButton(
-          leadingIcon: Icon(load?.error is AbsAuthException ? Icons.login : Icons.cloud_off_outlined),
+          leadingIcon: Icon(load?.error is AbsAuthException ? CupertinoIcons.person_crop_circle : CupertinoIcons.wifi_slash),
           onPressed: load?.error is AbsAuthException ? () => openSignIn(context, replacing: server) : null,
           child: Text(load == null || load.loading
               ? 'Loading…'
@@ -87,13 +91,13 @@ class LibrarySourceButton extends ConsumerWidget {
     }
     return [
       for (final l in libraries)
-        _choice(context, ref, LibrarySource(server.id, l.id), l.name, Icons.dns_outlined, current == LibrarySource(server.id, l.id)),
+        _choice(context, ref, LibrarySource(server.id, l.id), l.name, CupertinoIcons.rectangle_stack, current == LibrarySource(server.id, l.id)),
     ];
   }
 
   Widget _choice(BuildContext context, WidgetRef ref, LibrarySource? source, String label, IconData icon, bool selected) => MenuItemButton(
         leadingIcon: Icon(icon),
-        trailingIcon: selected ? const Icon(Icons.check) : null,
+        trailingIcon: selected ? const Icon(CupertinoIcons.checkmark_alt) : null,
         onPressed: () => ref.read(librarySourceProvider.notifier).set(source),
         child: Text(label),
       );
@@ -128,7 +132,7 @@ class ServerShelf extends ConsumerWidget {
         ? null
         : MaterialBanner(
             content: Text(error is AbsException ? error.message : '$error'),
-            leading: Icon(error is AbsAuthException ? Icons.login : Icons.cloud_off_outlined),
+            leading: Icon(error is AbsAuthException ? CupertinoIcons.person_crop_circle : CupertinoIcons.wifi_slash),
             actions: [
               if (error is AbsAuthException && server != null)
                 TextButton(
@@ -192,10 +196,9 @@ Future<void> downloadFromShelf(BuildContext context, WidgetRef ref, Book shown) 
 /// A server book's details, with Play and Download.
 Future<void> showServerBookSheet(BuildContext context, Book book) {
   final (serverId, itemId) = parseServerBookId(book.id)!;
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
+  return showCassetteSheet<void>(
+    context,
+    dragHandle: true,
     builder: (_) => _ServerBookSheet(book: book, serverId: serverId, itemId: itemId, parent: context),
   );
 }
@@ -254,7 +257,7 @@ class _ServerBookSheet extends ConsumerWidget {
                 Navigator.pop(context);
                 playServerBook(parent, ref, book);
               },
-              icon: const Icon(Icons.play_arrow),
+              icon: const Icon(CupertinoIcons.play_fill),
               label: const Text('Play'),
             ),
             OutlinedButton.icon(
@@ -264,7 +267,7 @@ class _ServerBookSheet extends ConsumerWidget {
                       Navigator.pop(context);
                       downloadFromShelf(parent, ref, book);
                     },
-              icon: const Icon(Icons.download_outlined),
+              icon: const Icon(CupertinoIcons.cloud_download),
               label: const Text('Download'),
             ),
           ]),

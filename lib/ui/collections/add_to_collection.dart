@@ -1,9 +1,11 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/library_repository.dart';
 import '../../domain/models.dart';
 import '../../providers.dart';
+import '../common/ios_widgets.dart';
 
 /// Asks for a collection name; returns null if cancelled or empty.
 Future<String?> askCollectionName(BuildContext context, {String title = 'New collection', String initial = '', String action = 'Create'}) async {
@@ -65,10 +67,9 @@ Future<String?> createCollection(BuildContext context, WidgetRef ref) async {
 /// Picks one of the user's collections for [book] (or a new one) and adds
 /// the book to it, as the Swift app's "Add to Collection" does.
 Future<void> showAddToCollection(BuildContext context, WidgetRef ref, Book book) async {
-  final picked = await showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
+  final picked = await showCassetteSheet<String>(
+    context,
+    dragHandle: true,
     builder: (context) => _CollectionPicker(book: book),
   );
   if (picked == null || !context.mounted) return;
@@ -93,22 +94,28 @@ class _CollectionPicker extends ConsumerWidget {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: ListView(shrinkWrap: true, children: [
-          ListTile(title: Text('Add "${book.title}" to', style: Theme.of(context).textTheme.titleMedium)),
-          for (final g in groups)
-            ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: Text(g.name),
-              subtitle: Text(_count(g.bookIds.length)),
-              trailing: g.bookIds.contains(book.id) ? const Icon(Icons.check) : null,
-              enabled: !g.bookIds.contains(book.id),
-              onTap: () => Navigator.pop(context, g.id),
-            ),
-          ListTile(
-            leading: const Icon(Icons.create_new_folder_outlined),
-            title: const Text('New collection…'),
-            onTap: () => Navigator.pop(context, _newCollection),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text('Add "${book.title}" to', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
           ),
+          GroupedSection(children: [
+            for (final g in groups)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: const Icon(CupertinoIcons.folder),
+                title: Text(g.name),
+                subtitle: Text(_count(g.bookIds.length)),
+                trailing: g.bookIds.contains(book.id) ? const Icon(CupertinoIcons.checkmark_alt) : null,
+                enabled: !g.bookIds.contains(book.id),
+                onTap: () => Navigator.pop(context, g.id),
+              ),
+            ActionRow(
+              icon: CupertinoIcons.folder_badge_plus,
+              label: 'New collection…',
+              onTap: () => Navigator.pop(context, _newCollection),
+            ),
+          ]),
         ]),
       ),
     );

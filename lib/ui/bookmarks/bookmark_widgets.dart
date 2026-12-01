@@ -1,35 +1,38 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/bookmark_export.dart' show bookmarkTime;
 import '../../domain/models.dart';
 import '../../providers.dart';
+import '../common/cassette_icons.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import 'bookmark_notes_screen.dart';
 
 /// The Swift app's bookmark colors (iOS system colors); "default" is
 /// white in dark mode and black in light, as there.
-Color bookmarkColorFor(BookmarkColor c, Brightness brightness) => switch (c) {
-      BookmarkColor.red => const Color(0xFFFF3B30),
-      BookmarkColor.orange => const Color(0xFFFF9500),
-      BookmarkColor.yellow => const Color(0xFFFFCC00),
-      BookmarkColor.green => const Color(0xFF34C759),
-      BookmarkColor.blue => const Color(0xFF007AFF),
-      BookmarkColor.purple => const Color(0xFFAF52DE),
-      BookmarkColor.pink => const Color(0xFFFF2D55),
-      BookmarkColor.defaultColor => brightness == Brightness.dark ? Colors.white : Colors.black,
-    };
+Color bookmarkColorFor(BookmarkColor c, Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  return switch (c) {
+    BookmarkColor.red => Color(dark ? 0xFFFF453A : 0xFFFF3B30),
+    BookmarkColor.orange => Color(dark ? 0xFFFF9F0A : 0xFFFF9500),
+    BookmarkColor.yellow => Color(dark ? 0xFFFFD60A : 0xFFFFCC00),
+    BookmarkColor.green => Color(dark ? 0xFF30D158 : 0xFF34C759),
+    BookmarkColor.blue => Color(dark ? 0xFF0A84FF : 0xFF007AFF),
+    BookmarkColor.purple => Color(dark ? 0xFFBF5AF2 : 0xFFAF52DE),
+    BookmarkColor.pink => Color(dark ? 0xFFFF375F : 0xFFFF2D55),
+    BookmarkColor.defaultColor => dark ? Colors.white : Colors.black,
+  };
+}
 
 String colorName(BookmarkColor c) => c == BookmarkColor.defaultColor ? 'Default' : c.storageName[0].toUpperCase() + c.storageName.substring(1);
 
 /// Adds a bookmark where the book is now ([existing] null), or edits one:
 /// label, note and color, as the Swift app's BookmarkCreationView and
 /// BookmarkEditView (which here can also change the color).
-Future<void> showBookmarkEditor(BuildContext context, {Bookmark? existing}) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _BookmarkEditor(existing: existing),
-    );
+Future<void> showBookmarkEditor(BuildContext context, {Bookmark? existing}) =>
+    showCassetteSheet<void>(context, builder: (_) => _BookmarkEditor(existing: existing));
 
 class _BookmarkEditor extends ConsumerStatefulWidget {
   const _BookmarkEditor({this.existing});
@@ -58,93 +61,110 @@ class _BookmarkEditorState extends ConsumerState<_BookmarkEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final secondary = CassettePalette.of(context).secondary;
     final editing = widget.existing != null;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Text(editing ? 'Edit bookmark' : 'New bookmark', style: theme.textTheme.titleMedium),
-            const Spacer(),
-            Icon(Icons.schedule, size: 16, color: theme.colorScheme.outline),
-            const SizedBox(width: 4),
-            Text(bookmarkTime(at), style: theme.textTheme.bodySmall),
-          ]),
-          const SizedBox(height: 16),
-          TextField(
-            controller: label,
-            autofocus: !editing,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: 'Label',
-              hintText: editing ? null : 'e.g. Great quote (leave empty to use the time)',
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: note,
-            minLines: 3,
-            maxLines: 8,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Note (optional)', border: OutlineInputBorder(), alignLabelWithHint: true),
-          ),
-          const SizedBox(height: 16),
-          Text('Color', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          // All eight in one row, as in the Swift app.
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            for (final c in BookmarkColor.values)
-              Semantics(
-                label: colorName(c),
-                selected: c == color,
-                button: true,
-                child: GestureDetector(
-                  onTap: () => setState(() => color = c),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: c == color ? theme.colorScheme.onSurface : Colors.transparent, width: 2),
-                    ),
-                    padding: const EdgeInsets.all(3),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: bookmarkColorFor(c, theme.brightness)),
-                      child: c == color
-                          ? Icon(Icons.check, size: 16, color: c == BookmarkColor.yellow || (c == BookmarkColor.defaultColor && theme.brightness == Brightness.dark) ? Colors.black : Colors.white)
-                          : null,
-                    ),
-                  ),
+    return FractionallySizedBox(
+      heightFactor: 0.94,
+      child: Column(children: [
+        SheetHeader(
+          editing ? 'Edit Bookmark' : 'New Bookmark',
+          leading: BarTextButton('Cancel', alignment: Alignment.centerLeft, onPressed: () => Navigator.pop(context)),
+          trailing: BarTextButton('Save', alignment: Alignment.centerRight, onPressed: () async {
+            await _commit();
+            if (context.mounted) Navigator.pop(context);
+          }),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.only(bottom: 32 + MediaQuery.viewInsetsOf(context).bottom),
+            children: [
+              GroupedSection(header: 'Label', children: [
+                TextField(
+                  controller: label,
+                  autofocus: !editing,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(hintText: editing ? 'Bookmark label' : 'e.g. Great quote, Chapter note...'),
                 ),
+              ]),
+              GroupedSection(
+                header: editing ? 'Note' : 'Note (Optional)',
+                footer: editing ? null : 'You can add more details about this bookmark or leave it blank. An empty label becomes the time.',
+                children: [
+                  TextField(
+                    controller: note,
+                    minLines: 3,
+                    maxLines: 8,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(hintText: 'Add an optional note...'),
+                  ),
+                ],
               ),
-          ]),
-          const SizedBox(height: 4),
-          Text('Default follows light or dark mode.', style: theme.textTheme.bodySmall),
-          const SizedBox(height: 16),
-          Row(children: [
-            if (editing)
-              TextButton.icon(
-                icon: const Icon(Icons.history_edu),
-                label: const Text('All notes'),
-                onPressed: () {
-                  Navigator.pop(context);
-                  openBookmarkNotes(context);
-                },
+              GroupedSection(
+                header: 'Color',
+                footer: 'Default follows your current light/dark mode.',
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                    // All eight in one row, as in the Swift app.
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      for (final c in BookmarkColor.values)
+                        Flexible(
+                          child: Semantics(
+                            label: colorName(c),
+                            selected: c == color,
+                            button: true,
+                            child: GestureDetector(
+                              onTap: () => setState(() => color = c),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c == color ? theme.colorScheme.onSurface : Colors.transparent, width: 2),
+                                ),
+                                padding: const EdgeInsets.all(3),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(shape: BoxShape.circle, color: bookmarkColorFor(c, theme.brightness)),
+                                  child: c == color
+                                      ? Icon(CupertinoIcons.checkmark_alt,
+                                          size: 16,
+                                          color: c == BookmarkColor.yellow || (c == BookmarkColor.defaultColor && theme.brightness == Brightness.dark)
+                                              ? Colors.black
+                                              : Colors.white)
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ],
               ),
-            const Spacer(),
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () async {
-                await _commit();
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: const Text('Save'),
-            ),
-          ]),
-        ]),
-      ),
+              if (editing)
+                GroupedSection(header: 'Bookmark Info', children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    leading: Icon(CupertinoIcons.clock_fill, color: secondary, size: 20),
+                    title: Text('Time: ${bookmarkTime(at)}', style: TextStyle(color: secondary)),
+                  ),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    leading: const QuillIcon(size: 18),
+                    title: const Text('View All Notes'),
+                    trailing: Icon(CupertinoIcons.chevron_forward, size: 16, color: secondary),
+                    onTap: () {
+                      Navigator.pop(context);
+                      openBookmarkNotes(context);
+                    },
+                  ),
+                ])
+              else
+                SectionFooter('At ${bookmarkTime(at)}'),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 
@@ -193,7 +213,7 @@ class BookmarkTimeline extends ConsumerWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.bookmark, size: 20, color: bookmarkColorFor(b.color, theme.brightness)),
+                          Icon(CupertinoIcons.bookmark_fill, size: 20, color: bookmarkColorFor(b.color, theme.brightness)),
                           Text(b.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoSearchTextField;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../domain/bookmark_export.dart';
 import '../../domain/models.dart';
 import '../../providers.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import 'bookmark_widgets.dart';
 
 Future<void> openBookmarkNotes(BuildContext context) =>
@@ -46,13 +49,17 @@ class _BookmarkNotesScreenState extends ConsumerState<BookmarkNotesScreen> {
     final shown = _filter(all);
     final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: CassettePalette.of(context).grouped,
       appBar: AppBar(
-        title: const Text('Bookmark notes'),
+        title: const Text('Bookmark Notes'),
         actions: [
           PopupMenuButton<BookmarkColor?>(
             tooltip: 'Filter by color',
-            icon: Icon(colorFilter == null ? Icons.filter_list : Icons.filter_list_alt,
-                color: colorFilter == null ? null : bookmarkColorFor(colorFilter!, theme.brightness)),
+            padding: EdgeInsets.zero,
+            icon: BarCircle(
+              icon: colorFilter == null ? CupertinoIcons.line_horizontal_3_decrease : CupertinoIcons.line_horizontal_3_decrease_circle_fill,
+              color: colorFilter == null ? null : bookmarkColorFor(colorFilter!, theme.brightness),
+            ),
             onSelected: (c) => setState(() => colorFilter = c),
             itemBuilder: (_) => [
               CheckedPopupMenuItem(value: null, checked: colorFilter == null, child: const Text('All colors')),
@@ -62,27 +69,29 @@ class _BookmarkNotesScreenState extends ConsumerState<BookmarkNotesScreen> {
                   value: c,
                   checked: colorFilter == c,
                   child: Row(children: [
-                    Icon(Icons.bookmark, color: bookmarkColorFor(c, theme.brightness)),
+                    Icon(CupertinoIcons.bookmark_fill, size: 18, color: bookmarkColorFor(c, theme.brightness)),
                     const SizedBox(width: 8),
                     Text(colorName(c)),
                   ]),
                 ),
             ],
           ),
-          IconButton(
-            tooltip: 'Export',
-            icon: const Icon(Icons.ios_share),
-            onPressed: shown.isEmpty ? null : () => _export(context, shown, book?.title),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: BarButton(
+              tooltip: 'Export',
+              icon: CupertinoIcons.share,
+              onPressed: shown.isEmpty ? null : () => _export(context, shown, book?.title),
+            ),
           ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(60),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: SearchBar(
-              hintText: 'Search notes',
-              leading: const Icon(Icons.search),
-              elevation: const WidgetStatePropertyAll(0),
+            child: CupertinoSearchTextField(
+              placeholder: 'Search notes...',
+              style: theme.textTheme.bodyLarge,
               onChanged: (v) => setState(() => query = v),
             ),
           ),
@@ -92,12 +101,16 @@ class _BookmarkNotesScreenState extends ConsumerState<BookmarkNotesScreen> {
           ? const Center(child: Text('No bookmarks yet. Add one from the player.'))
           : shown.isEmpty
               ? const Center(child: Text('No bookmarks match.'))
-              : ListView.separated(
+              : ListView.builder(
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.only(top: 8, bottom: 32),
                   itemCount: shown.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _NoteCard(key: ValueKey(shown[i].id), bookmark: shown[i]),
+                  itemBuilder: (_, i) => GroupedRow(
+                    key: ValueKey(shown[i].id),
+                    first: i == 0,
+                    last: i == shown.length - 1,
+                    child: _NoteCard(bookmark: shown[i]),
+                  ),
                 ),
     );
   }
@@ -112,7 +125,7 @@ class _BookmarkNotesScreenState extends ConsumerState<BookmarkNotesScreen> {
 /// A bookmark with its note as an always-editable field. Changes save
 /// half a second after typing stops, and at once when the card goes away.
 class _NoteCard extends ConsumerStatefulWidget {
-  const _NoteCard({super.key, required this.bookmark});
+  const _NoteCard({required this.bookmark});
   final Bookmark bookmark;
 
   @override
@@ -143,13 +156,13 @@ class _NoteCardState extends ConsumerState<_NoteCard> {
     final b = widget.bookmark;
     final color = bookmarkColorFor(b.color, theme.brightness);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(Icons.bookmark, size: 18, color: color),
+          Icon(CupertinoIcons.bookmark_fill, size: 16, color: color),
           const SizedBox(width: 8),
-          Expanded(child: Text(b.label, style: theme.textTheme.titleSmall?.copyWith(color: color))),
-          Icon(Icons.schedule, size: 14, color: theme.colorScheme.outline),
+          Expanded(child: Text(b.label, style: theme.textTheme.titleMedium?.copyWith(color: color))),
+          Icon(CupertinoIcons.clock, size: 13, color: theme.colorScheme.outline),
           const SizedBox(width: 4),
           Text(bookmarkTime(b.time), style: theme.textTheme.bodySmall),
         ]),
@@ -158,7 +171,8 @@ class _NoteCardState extends ConsumerState<_NoteCard> {
           minLines: 1,
           maxLines: null,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Add a note…', border: InputBorder.none, isDense: true),
+          decoration: const InputDecoration(
+              hintText: 'Add a note…', filled: false, border: InputBorder.none, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
           onChanged: (_) {
             _debounce?.cancel();
             _debounce = Timer(const Duration(milliseconds: 500), _save);
@@ -206,27 +220,26 @@ class _ExportScreenState extends State<_ExportScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('Export notes'),
+          title: const Text('Export Notes'),
           actions: [
             IconButton(
               tooltip: 'Copy',
-              icon: const Icon(Icons.copy),
+              icon: const Icon(CupertinoIcons.doc_on_doc),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: text));
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied.')));
               },
             ),
-            IconButton(key: _shareButton, tooltip: 'Share', icon: const Icon(Icons.ios_share), onPressed: _share),
+            IconButton(key: _shareButton, tooltip: 'Share', icon: const Icon(CupertinoIcons.share), onPressed: _share),
           ],
         ),
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: SegmentedButton<NotesFormat>(
-              segments: [for (final f in NotesFormat.values) ButtonSegment(value: f, label: Text(f.label))],
-              selected: {format},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => setState(() => format = v.single),
+            child: CassetteSegmented<NotesFormat>(
+              segments: {for (final f in NotesFormat.values) f: f.label},
+              selected: format,
+              onChanged: (v) => setState(() => format = v),
             ),
           ),
           const Divider(height: 1),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +10,9 @@ import '../../providers.dart';
 import '../../sync/file_sync.dart';
 import '../../sync/sync_providers.dart';
 import '../../sync/sync_service.dart';
+import '../common/ios_widgets.dart';
 import '../library/format.dart';
+import '../theme.dart';
 import 'server_sign_in.dart';
 
 /// Sync: where this device syncs through, how the last sync went, what
@@ -47,114 +50,124 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     final others = {...?ref.watch(deviceNamesProvider).value}..remove(me);
     final waiting = ref.watch(waitingChangesProvider).value ?? 0;
     final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final c = CassettePalette.of(context);
+    const padding = EdgeInsets.symmetric(horizontal: 20);
 
     return Scaffold(
+      backgroundColor: c.grouped,
       appBar: AppBar(title: const Text('Sync')),
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Text(
-              'Keep your library the same on all your devices: books, places, bookmarks, colors and collections. '
-              'Audio and pictures go there too.',
-              style: muted,
-            ),
+          const SectionFooter(
+            'Keep your library the same on all your devices: books, places, bookmarks, colors and collections. '
+            'Audio and pictures go there too.',
           ),
-          if (folder == null && account == null) ...[
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('Sync through a Cassette server'),
-              subtitle: const Text('A server you or a friend runs. You need an account on it.'),
-              onTap: () => openServerSignIn(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_shared_outlined),
-              title: const Text('Sync through a folder'),
-              subtitle: const Text('A folder that Dropbox, iCloud Drive or Syncthing keeps the same on your devices. '
-                  'For testing for now: choosing a folder on iPhone and Android comes later.'),
-              onTap: () => _chooseFolder(context),
-            ),
-          ] else ...[
-            if (account != null)
+          if (folder == null && account == null)
+            GroupedSection(indent: 60, children: [
               ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: const Text('Server'),
-                subtitle: Text('${account.url}\n${account.email}'),
-                isThreeLine: true,
-                trailing: PopupMenuButton<String>(
-                  tooltip: 'More',
-                  onSelected: (v) {
-                    if (v == 'signin') openServerSignIn(context, again: account);
-                    if (v == 'signout') _signOut(context);
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'signin', child: Text('Sign in again…')),
-                    PopupMenuItem(value: 'signout', child: Text('Sign out')),
-                  ],
-                ),
-              )
-            else
+                contentPadding: padding,
+                leading: const Icon(CupertinoIcons.rectangle_stack),
+                title: const Text('Sync through a Cassette server'),
+                subtitle: const Text('A server you or a friend runs. You need an account on it.'),
+                onTap: () => openServerSignIn(context),
+              ),
               ListTile(
-                leading: const Icon(Icons.folder_shared_outlined),
-                title: const Text('Folder'),
-                subtitle: Text(folder!),
-                trailing: TextButton(onPressed: () => ref.read(syncFolderProvider.notifier).set(null), child: const Text('Stop syncing')),
+                contentPadding: padding,
+                leading: const Icon(CupertinoIcons.folder),
+                title: const Text('Sync through a folder'),
+                subtitle: const Text('A folder that Dropbox, iCloud Drive or Syncthing keeps the same on your devices. '
+                    'For testing for now: choosing a folder on iPhone and Android comes later.'),
+                onTap: () => _chooseFolder(context),
               ),
-            if (service != null)
-              ValueListenableBuilder<SyncStatus>(
-                valueListenable: service.status,
-                builder: (context, status, _) => _StatusTile(
-                  status: status,
-                  waiting: waiting,
-                  onSync: () async {
-                    unawaited(ref.read(fileSyncProvider)?.run(force: true));
-                    await service.syncNow();
-                  },
+            ])
+          else ...[
+            GroupedSection(indent: 60, children: [
+              if (account != null)
+                ListTile(
+                  contentPadding: const EdgeInsets.only(left: 20, right: 8),
+                  leading: const Icon(CupertinoIcons.rectangle_stack),
+                  title: const Text('Server'),
+                  subtitle: Text('${account.url}\n${account.email}'),
+                  isThreeLine: true,
+                  trailing: PopupMenuButton<String>(
+                    tooltip: 'More',
+                    icon: Icon(CupertinoIcons.ellipsis, size: 18, color: c.secondary),
+                    onSelected: (v) {
+                      if (v == 'signin') openServerSignIn(context, again: account);
+                      if (v == 'signout') _signOut(context);
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(value: 'signin', child: Text('Sign in again…')),
+                      PopupMenuItem(value: 'signout', child: Text('Sign out', style: TextStyle(color: c.red))),
+                    ],
+                  ),
+                )
+              else
+                ListTile(
+                  contentPadding: const EdgeInsets.only(left: 20, right: 8),
+                  leading: const Icon(CupertinoIcons.folder),
+                  title: const Text('Folder'),
+                  subtitle: Text(folder!),
+                  trailing: TextButton(onPressed: () => ref.read(syncFolderProvider.notifier).set(null), child: const Text('Stop syncing')),
                 ),
-              ),
+              if (service != null)
+                ValueListenableBuilder<SyncStatus>(
+                  valueListenable: service.status,
+                  builder: (context, status, _) => _StatusTile(
+                    status: status,
+                    waiting: waiting,
+                    onSync: () async {
+                      unawaited(ref.read(fileSyncProvider)?.run(force: true));
+                      await service.syncNow();
+                    },
+                  ),
+                ),
+            ]),
             if (ref.watch(settingsProvider).awayTooLong)
-              ListTile(
-                leading: Icon(Icons.history_toggle_off, color: theme.colorScheme.error),
-                title: const Text('This device was offline for a long time'),
-                subtitle: const Text('Books or collections you deleted on your other devices may have come back. Check your library.'),
-                trailing: TextButton(
-                  onPressed: () {
-                    ref.read(settingsProvider).awayTooLong = false;
-                    setState(() {});
-                  },
-                  child: const Text('OK'),
+              GroupedSection(children: [
+                ListTile(
+                  contentPadding: padding,
+                  leading: Icon(CupertinoIcons.clock, color: theme.colorScheme.error),
+                  title: const Text('This device was offline for a long time'),
+                  subtitle: const Text('Books or collections you deleted on your other devices may have come back. Check your library.'),
+                  trailing: TextButton(
+                    onPressed: () {
+                      ref.read(settingsProvider).awayTooLong = false;
+                      setState(() {});
+                    },
+                    child: const Text('OK'),
+                  ),
                 ),
+              ]),
+            GroupedSection(children: [
+              if (ref.watch(fileSyncProvider) != null) const _FilesTile(),
+              SwitchRow(
+                title: 'Audio on Wi-Fi only',
+                subtitle: 'On mobile data, sending and downloading audio waits. This also applies to Audiobookshelf downloads.',
+                value: ref.watch(settingsProvider).downloadOnWifiOnly,
+                onChanged: (v) {
+                  ref.read(settingsProvider).downloadOnWifiOnly = v;
+                  setState(() {});
+                  if (!v) unawaited(ref.read(fileSyncProvider)?.run(force: true));
+                },
               ),
-            const _FilesTile(),
-            SwitchListTile(
-              secondary: const Icon(Icons.wifi),
-              title: const Text('Audio on Wi-Fi only'),
-              subtitle: const Text('On mobile data, sending and downloading audio waits. This also applies to Audiobookshelf downloads.'),
-              value: ref.watch(settingsProvider).downloadOnWifiOnly,
-              onChanged: (v) {
-                ref.read(settingsProvider).downloadOnWifiOnly = v;
-                setState(() {});
-                if (!v) unawaited(ref.read(fileSyncProvider)?.run(force: true));
-              },
-            ),
+            ]),
           ],
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.devices_outlined),
-            title: const Text('This device'),
-            subtitle: Text(name),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () => _rename(context, name),
-          ),
-          if (others.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text('Other devices', style: theme.textTheme.titleSmall),
+          GroupedSection(header: 'This device', children: [
+            ListTile(
+              contentPadding: padding,
+              leading: const Icon(CupertinoIcons.device_phone_portrait),
+              title: Text(name),
+              trailing: Icon(CupertinoIcons.pencil, size: 20, color: c.secondary),
+              onTap: () => _rename(context, name),
             ),
-            for (final n in others.values.toList()..sort())
-              ListTile(leading: const Icon(Icons.devices_other_outlined), title: Text(n), dense: true),
-          ],
+          ]),
+          if (others.isNotEmpty)
+            GroupedSection(header: 'Other devices', indent: 60, children: [
+              for (final n in others.values.toList()..sort())
+                ListTile(contentPadding: padding, leading: const Icon(CupertinoIcons.device_laptop), title: Text(n)),
+            ]),
         ],
       ),
     );
@@ -168,7 +181,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         content: const Text('Your library stays on this device and on the server. Changes made here won\'t reach your other devices until you sign in again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
+          FilledButton(
+              style: destructiveButtonStyle(context), onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
         ],
       ),
     );
@@ -245,7 +259,8 @@ class _FilesTileState extends ConsumerState<_FilesTile> {
           if (space != null) 'Stored there: ${formatBytes(space)} of audio and pictures',
         ];
         return ListTile(
-          leading: Icon(s.phase == FilePhase.failing ? Icons.warning_amber_outlined : Icons.cloud_upload_outlined,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Icon(s.phase == FilePhase.failing ? CupertinoIcons.exclamationmark_triangle : CupertinoIcons.cloud_upload,
               color: s.phase == FilePhase.failing ? theme.colorScheme.error : null),
           title: Text(switch (s.phase) {
             FilePhase.idle => 'Audio and pictures are up to date',
@@ -283,9 +298,9 @@ class _StatusTile extends StatelessWidget {
     final theme = Theme.of(context);
     final (icon, title) = switch (status.phase) {
       SyncPhase.syncing => (const SizedBox.square(dimension: 24, child: Padding(padding: EdgeInsets.all(3), child: CircularProgressIndicator(strokeWidth: 2))), 'Syncing…'),
-      SyncPhase.offline => (const Icon(Icons.cloud_off_outlined), 'Offline. Syncs when the network is back.'),
-      SyncPhase.failing => (Icon(Icons.sync_problem, color: theme.colorScheme.error), 'Couldn\'t sync'),
-      SyncPhase.idle => (const Icon(Icons.cloud_done_outlined), status.lastSynced == null ? 'Not synced yet' : 'Synced ${syncedAgo(status.lastSynced!, DateTime.now())}'),
+      SyncPhase.offline => (const Icon(CupertinoIcons.wifi_slash), 'Offline. Syncs when the network is back.'),
+      SyncPhase.failing => (Icon(CupertinoIcons.exclamationmark_circle, color: theme.colorScheme.error), 'Couldn\'t sync'),
+      SyncPhase.idle => (const Icon(CupertinoIcons.checkmark_circle), status.lastSynced == null ? 'Not synced yet' : 'Synced ${syncedAgo(status.lastSynced!, DateTime.now())}'),
     };
     final lines = [
       if (status.phase == SyncPhase.failing && status.error != null) status.error!,
@@ -294,20 +309,18 @@ class _StatusTile extends StatelessWidget {
       if (waiting > 0) '$waiting change${waiting == 1 ? '' : 's'} waiting to be sent',
     ];
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           leading: icon,
           title: Text(title),
           subtitle: lines.isEmpty ? null : Text(lines.join('\n')),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: FilledButton.icon(
-            onPressed: status.phase == SyncPhase.syncing ? null : onSync,
-            icon: const Icon(Icons.sync),
-            label: const Text('Sync now'),
-          ),
+        ActionRow(
+          icon: CupertinoIcons.arrow_2_circlepath,
+          label: 'Sync now',
+          onTap: status.phase == SyncPhase.syncing ? null : onSync,
         ),
       ],
     );
@@ -373,7 +386,7 @@ class _FolderDialogState extends State<_FolderDialog> {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextButton.icon(
-                  icon: const Icon(Icons.folder_open_outlined),
+                  icon: const Icon(CupertinoIcons.folder),
                   label: const Text('Choose…'),
                   onPressed: () async {
                     final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Sync folder');
@@ -404,7 +417,7 @@ class SyncProblemButton extends ConsumerWidget {
           ? const SizedBox.shrink()
           : IconButton(
               tooltip: 'Sync isn\'t working',
-              icon: Icon(Icons.sync_problem, color: Theme.of(context).colorScheme.error),
+              icon: Icon(CupertinoIcons.exclamationmark_circle, color: Theme.of(context).colorScheme.error),
               onPressed: () => openSyncScreen(context),
             ),
     );

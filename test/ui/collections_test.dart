@@ -100,12 +100,12 @@ void main() {
       expect(find.text('Dune'), findsOneWidget);
       expect(find.text('Herbert'), findsOneWidget, reason: 'two books by Herbert');
       expect(find.text('Austen'), findsNothing, reason: 'an author with one book gets no collection');
-      expect(find.text('Your collections'), findsNothing);
+      expect(find.text('Your Collections'), findsNothing);
 
       // New collection from the app bar.
       await tester.runAsync(() => repo.saveGroup('g', 'Bedtime'));
       await settle();
-      expect(find.text('Your collections'), findsOneWidget);
+      expect(find.text('Your Collections'), findsOneWidget);
       expect(find.text('Bedtime'), findsOneWidget);
       expect(find.text('0 books'), findsOneWidget);
 

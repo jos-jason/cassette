@@ -1,7 +1,11 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
+import '../common/ios_widgets.dart';
+import '../library/book_tile.dart' show BookCover;
+import '../theme.dart';
 import 'player_screen.dart';
 
 /// The bar at the bottom of the library while a book is loaded: cover,
@@ -30,72 +34,56 @@ class MiniPlayerBar extends ConsumerWidget {
     final skip = ref.watch(settingsProvider).skipSeconds;
     final theme = Theme.of(context);
 
-    return Material(
-      color: theme.colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      elevation: 2,
-      child: InkWell(
-        onTap: onTap ?? () => openPlayer(context),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox.square(
-                  dimension: 40,
-                  child: cover == null
-                      ? ColoredBox(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: Icon(Icons.menu_book, size: 18, color: theme.colorScheme.outline),
-                        )
-                      : Image.file(cover, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (_, _, _) => const SizedBox()),
+    final c = CassettePalette.of(context);
+    Widget transport(String tooltip, IconData icon, double size, VoidCallback onPressed, {double alpha = 0.8}) => IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 44),
+          icon: Icon(icon, size: size, color: c.label.withValues(alpha: alpha)),
+        );
+
+    return Frosted(
+      radius: 16,
+      color: c.cell,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap ?? () => openPlayer(context),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+            child: Row(
+              children: [
+                BookCover(file: cover, size: 40, radius: 8),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+                      const SizedBox(height: 4),
+                      const _ProgressLine(),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 6),
-                    const _ProgressLine(),
-                  ],
+                const SizedBox(width: 8),
+                transport('Back $skip seconds', CupertinoIcons.backward_end_fill, 20, controller.skipBackward),
+                StreamBuilder<bool>(
+                  stream: handler.playingStream,
+                  initialData: handler.playing,
+                  builder: (_, snap) => transport(snap.data! ? 'Pause' : 'Play', snap.data! ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, 22,
+                      controller.togglePlay,
+                      alpha: 1),
                 ),
-              ),
-              IconButton(tooltip: 'Back $skip seconds', icon: Icon(_backIcon(skip)), onPressed: controller.skipBackward),
-              StreamBuilder<bool>(
-                stream: handler.playingStream,
-                initialData: handler.playing,
-                builder: (_, snap) => IconButton(
-                  tooltip: snap.data! ? 'Pause' : 'Play',
-                  iconSize: 30,
-                  icon: Icon(snap.data! ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                  onPressed: controller.togglePlay,
-                ),
-              ),
-              IconButton(tooltip: 'Forward $skip seconds', icon: Icon(_forwardIcon(skip)), onPressed: controller.skipForward),
-            ],
+                transport('Forward $skip seconds', CupertinoIcons.forward_end_fill, 20, controller.skipForward),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
-
-  static IconData _backIcon(int s) => switch (s) {
-    5 => Icons.replay_5,
-    10 => Icons.replay_10,
-    30 => Icons.replay_30,
-    _ => Icons.replay,
-  };
-  static IconData _forwardIcon(int s) => switch (s) {
-    5 => Icons.forward_5,
-    10 => Icons.forward_10,
-    30 => Icons.forward_30,
-    _ => Icons.forward,
-  };
 }
 
 class _ProgressLine extends ConsumerWidget {
@@ -104,7 +92,7 @@ class _ProgressLine extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final handler = ref.watch(audioHandlerProvider);
-    final theme = Theme.of(context);
+    final c = CassettePalette.of(context);
     return StreamBuilder<Duration>(
       stream: handler.positionStream,
       initialData: handler.position,
@@ -116,8 +104,8 @@ class _ProgressLine extends ConsumerWidget {
           child: LinearProgressIndicator(
             value: value,
             minHeight: 3,
-            backgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.12),
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+            backgroundColor: c.secondary.withValues(alpha: 0.2),
+            color: c.label.withValues(alpha: 0.6),
           ),
         );
       },

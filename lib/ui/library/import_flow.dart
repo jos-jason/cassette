@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -18,6 +19,7 @@ import '../../library/import_scanner.dart';
 import '../../library/importer.dart';
 import '../../platform/native_files.dart';
 import '../../providers.dart';
+import '../common/ios_widgets.dart';
 import 'format.dart';
 import 'relink_flow.dart';
 
@@ -353,14 +355,13 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Add audiobooks'),
-        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel', onPressed: () => Navigator.pop(context)),
+        automaticallyImplyLeading: false,
+        leadingWidth: BarTextButton.leadingWidth,
+        leading: BarTextButton('Cancel', onPressed: () => Navigator.pop(context)),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: books.isEmpty ? null : () => Navigator.pop(context, (widget.offerLink ?? canLinkInPlace) && link),
-              child: Text(books.length == 1 ? 'Add 1 book' : 'Add ${books.length} books'),
-            ),
+          BarTextButton(
+            books.length == 1 ? 'Add 1 book' : 'Add ${books.length} books',
+            onPressed: books.isEmpty ? null : () => Navigator.pop(context, (widget.offerLink ?? canLinkInPlace) && link),
           ),
         ],
       ),
@@ -371,7 +372,7 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
             SwitchListTile(
               value: link,
               onChanged: (v) => setState(() => link = v),
-              secondary: Icon(link ? Icons.link : Icons.content_copy_outlined),
+              secondary: Icon(link ? CupertinoIcons.link : CupertinoIcons.doc_on_doc),
               title: const Text('Leave files where they are'),
               subtitle: Text(
                 link
@@ -386,7 +387,7 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
             for (final f in plan.singles)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.headphones_outlined),
+                leading: const Icon(CupertinoIcons.headphones),
                 title: Text(cleanTitle(f.metadata.bookTitle ?? f.baseName)),
                 subtitle: Text([f.metadata.artist, formatDuration(f.duration)].nonNulls.join(' · ')),
               ),
@@ -396,7 +397,7 @@ class _ImportReviewScreenState extends State<ImportReviewScreen> {
             for (final s in plan.skipped)
               ListTile(
                 dense: true,
-                leading: Icon(Icons.block, color: theme.colorScheme.error),
+                leading: Icon(CupertinoIcons.nosign, color: theme.colorScheme.error),
                 title: Text(p.basename(s.path)),
                 subtitle: Text(_skipText(s)),
               ),
@@ -421,7 +422,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-    child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+    child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
   );
 }
 
@@ -452,14 +453,11 @@ class _ClusterCard extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('One book'), icon: Icon(Icons.menu_book_outlined)),
-                ButtonSegment(value: false, label: Text('Separate books'), icon: Icon(Icons.library_books_outlined)),
-              ],
-              selected: {c.asOneBook},
-              onSelectionChanged: (v) {
-                c.asOneBook = v.single;
+            CassetteSegmented<bool>(
+              segments: const {true: 'One book', false: 'Separate books'},
+              selected: c.asOneBook,
+              onChanged: (v) {
+                c.asOneBook = v;
                 onChanged();
               },
             ),

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +11,8 @@ import '../../sources/abs/abs_client.dart';
 import '../../sources/abs/abs_downloads.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../collections/add_to_collection.dart';
+import '../common/ios_widgets.dart';
+import '../theme.dart';
 import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
@@ -33,12 +36,16 @@ class BookTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cover = ref.watch(coverFileProvider(book.id));
     final theme = Theme.of(context);
+    final c = CassettePalette.of(context);
     final inCollection = collectionId != null;
+    Widget art() => BookCover(file: cover, size: 56, radius: 8);
     final missing = ref.watch(isMissingProvider(book.id));
     // A book on an Audiobookshelf server, shown but not in this library.
     if (parseServerBookId(book.id) != null) {
       return ListTile(
-        leading: BookCover(file: cover, size: 48),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+        leading: art(),
+        titleTextStyle: theme.textTheme.titleMedium,
         title: Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text([book.author, if (book.duration > Duration.zero) formatDuration(book.duration)].where((s) => s.isNotEmpty).join(' · ')),
         onTap: () => showServerBookSheet(context, book),
@@ -48,20 +55,21 @@ class BookTile extends ConsumerWidget {
       key: ValueKey('${collectionId ?? 'library'}/${book.id}'),
       direction: DismissDirection.endToStart,
       background: Container(
-        color: inCollection ? theme.colorScheme.secondaryContainer : theme.colorScheme.errorContainer,
+        color: c.red,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 24),
-        child: Icon(inCollection ? Icons.playlist_remove : Icons.delete_outline,
-            color: inCollection ? theme.colorScheme.onSecondaryContainer : theme.colorScheme.onErrorContainer),
+        child: Icon(inCollection ? CupertinoIcons.minus_circle : CupertinoIcons.trash, color: Colors.white),
       ),
       confirmDismiss: (_) async => inCollection || await confirmRemoveBook(context, book) == true,
       onDismissed: (_) => inCollection
           ? ref.read(libraryRepositoryProvider).removeFromGroup(collectionId!, book.id)
           : removeBook(ref, book.id),
       child: ListTile(
-        leading: Opacity(opacity: missing ? 0.4 : 1, child: BookCover(file: cover, size: 48)),
+        contentPadding: const EdgeInsets.only(left: 20, right: 8, top: 2, bottom: 2),
+        leading: Opacity(opacity: missing ? 0.4 : 1, child: art()),
+        titleTextStyle: theme.textTheme.titleMedium,
         title: Text(book.title,
-            maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: theme.colorScheme.onSurfaceVariant) : null),
+            maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: c.secondary) : null),
         subtitle: ValueListenableBuilder(
           valueListenable: ref.watch(absDownloadsProvider).progress,
           builder: (context, downloads, _) => Text([
@@ -111,15 +119,15 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = CassettePalette.of(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox.square(
         dimension: size,
         child: file == null
             ? ColoredBox(
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: Icon(Icons.headphones, size: size * 0.45, color: theme.colorScheme.outline),
+                color: c.secondary.withValues(alpha: 0.15),
+                child: Icon(CupertinoIcons.book_fill, size: size * 0.45, color: c.secondary),
               )
             : Image.file(file!, fit: BoxFit.cover, cacheWidth: (size * 3).round(), errorBuilder: (_, _, _) => const SizedBox()),
       ),
@@ -135,7 +143,8 @@ Future<bool?> confirmRemoveBook(BuildContext context, Book book) => showDialog<b
             'Your original files aren\'t touched.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+          FilledButton(
+              style: destructiveButtonStyle(context), onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
         ],
       ),
     );
@@ -146,33 +155,41 @@ Future<void> editBook(BuildContext context, Book book) =>
 enum _Action { findFile, download, stopDownload, removeDownload, edit, addToCollection, export, removeFromCollection, remove }
 
 List<(_Action, IconData, String)> _actions(String? collectionId, {bool missing = false, Book? book, bool downloading = false}) => [
-      if (missing) (_Action.findFile, Icons.link, 'Find the file…'),
+      if (missing) (_Action.findFile, CupertinoIcons.link, 'Find the file…'),
       if (book != null && book.isFromServer)
         if (downloading)
-          (_Action.stopDownload, Icons.stop_circle_outlined, 'Stop download')
+          (_Action.stopDownload, CupertinoIcons.stop_circle, 'Stop download')
         else if (book.audioStatus == AudioStatus.local)
-          (_Action.removeDownload, Icons.cloud_outlined, 'Remove download')
+          (_Action.removeDownload, CupertinoIcons.cloud, 'Remove download')
         else
-          (_Action.download, Icons.download_outlined, 'Download'),
-      (_Action.edit, Icons.edit_outlined, 'Edit book info'),
-      (_Action.addToCollection, Icons.create_new_folder_outlined, 'Add to collection'),
-      (_Action.export, Icons.archive_outlined, 'Export…'),
-      if (collectionId != null) (_Action.removeFromCollection, Icons.playlist_remove, 'Remove from this collection'),
-      (_Action.remove, Icons.delete_outline, 'Remove from library'),
+          (_Action.download, CupertinoIcons.cloud_download, 'Download'),
+      (_Action.edit, CupertinoIcons.pencil, 'Edit book info'),
+      (_Action.addToCollection, CupertinoIcons.folder_badge_plus, 'Add to collection'),
+      (_Action.export, CupertinoIcons.square_arrow_up, 'Export…'),
+      if (collectionId != null) (_Action.removeFromCollection, CupertinoIcons.minus_circle, 'Remove from this collection'),
+      (_Action.remove, CupertinoIcons.trash, 'Remove from library'),
     ];
 
 /// The book's actions as a bottom sheet (long press).
 Future<void> showBookMenu(BuildContext context, WidgetRef ref, Book book, {String? collectionId}) async {
-  final choice = await showModalBottomSheet<_Action>(
-    context: context,
-    showDragHandle: true,
+  final choice = await showCassetteSheet<_Action>(
+    context,
+    dragHandle: true,
     builder: (context) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(title: Text(book.title, style: Theme.of(context).textTheme.titleMedium)),
-        for (final (action, icon, label)
-            in _actions(collectionId, missing: ref.read(isMissingProvider(book.id)), book: book, downloading: ref.read(absDownloadsProvider).isRunning(book.id)))
-          ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, action)),
-      ]),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(book.title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          GroupedSection(children: [
+            for (final (action, icon, label)
+                in _actions(collectionId, missing: ref.read(isMissingProvider(book.id)), book: book, downloading: ref.read(absDownloadsProvider).isRunning(book.id)))
+              ActionRow(icon: icon, label: label, destructive: action == _Action.remove, onTap: () => Navigator.pop(context, action)),
+          ]),
+        ]),
+      ),
     ),
   );
   if (context.mounted) await _act(context, ref, book, choice, collectionId);
@@ -213,14 +230,24 @@ class _BookMenuButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => PopupMenuButton<_Action>(
         tooltip: 'More',
-        icon: const Icon(Icons.more_vert),
+        icon: Icon(CupertinoIcons.ellipsis, size: 18, color: CassettePalette.of(context).secondary),
         onSelected: (c) => _act(context, ref, book, c, collectionId),
         itemBuilder: (_) => [
           for (final (action, icon, label)
               in _actions(collectionId, missing: ref.read(isMissingProvider(book.id)), book: book, downloading: ref.read(absDownloadsProvider).isRunning(book.id)))
-            PopupMenuItem(value: action, child: ListTile(leading: Icon(icon), title: Text(label))),
+            PopupMenuItem(value: action, child: menuRow(context, icon, label, destructive: action == _Action.remove)),
         ],
       );
+}
+
+/// A popup menu line: icon and label, red when it deletes something.
+Widget menuRow(BuildContext context, IconData icon, String label, {bool destructive = false}) {
+  final color = destructive ? CassettePalette.of(context).red : null;
+  return Row(children: [
+    Icon(icon, size: 20, color: color),
+    const SizedBox(width: 12),
+    Flexible(child: Text(label, style: TextStyle(color: color))),
+  ]);
 }
 
 /// "Downloading 40%", "Downloaded", "Download stopped": a server book's
