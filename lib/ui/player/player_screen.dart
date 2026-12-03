@@ -37,8 +37,7 @@ class PlayerDock extends InheritedWidget {
 
 /// The Now Playing screen, laid out like the Swift app's PlayerView: the
 /// title, the cassette (tap it for the cover), back / play / forward, the
-/// chapters button, and the current chapter at the bottom. A seek bar is
-/// new here; the Swift app has none.
+/// chapters button, and the current chapter at the bottom.
 ///
 /// Fast-changing values (position, playing) are read by small widgets
 /// that listen to them directly, so the screen itself rebuilds only when
@@ -168,27 +167,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: _SeekBar()),
-                  const SizedBox(height: 12),
-                  // Back, play and forward as in the Swift app; the chapter
-                  // buttons (new here) sit quietly outside them.
+                  const SizedBox(height: 28),
+                  // Back, play and forward, as in the Swift app.
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        IconButton(
-                          tooltip: 'Previous chapter',
-                          iconSize: 18,
-                          color: c.secondary,
-                          icon: const Icon(CupertinoIcons.chevron_left),
-                          onPressed: () {
-                            controller.previousChapter();
-                            _bounce();
-                          },
-                        ),
-                        const SizedBox(width: 16),
                         IconButton(
                           tooltip: 'Back $skip seconds',
                           iconSize: 28,
@@ -223,17 +208,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           icon: const Icon(CupertinoIcons.forward_end_fill),
                           onPressed: () {
                             controller.skipForward();
-                            _bounce();
-                          },
-                        ),
-                        const SizedBox(width: 16),
-                        IconButton(
-                          tooltip: 'Next chapter',
-                          iconSize: 18,
-                          color: c.secondary,
-                          icon: const Icon(CupertinoIcons.chevron_right),
-                          onPressed: () {
-                            controller.nextChapter();
                             _bounce();
                           },
                         ),
@@ -313,67 +287,6 @@ class _CoverArt extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Position, a draggable bar, and time left. Only this widget listens to
-/// the position.
-class _SeekBar extends ConsumerStatefulWidget {
-  const _SeekBar();
-
-  @override
-  ConsumerState<_SeekBar> createState() => _SeekBarState();
-}
-
-class _SeekBarState extends ConsumerState<_SeekBar> {
-  double? dragging;
-
-  @override
-  Widget build(BuildContext context) {
-    final handler = ref.watch(audioHandlerProvider);
-    final theme = Theme.of(context);
-    return StreamBuilder<Duration>(
-      stream: handler.positionStream,
-      initialData: handler.position,
-      builder: (_, snap) {
-        final total = handler.duration ?? Duration.zero;
-        final ms = total.inMilliseconds;
-        final pos = dragging != null ? Duration(milliseconds: dragging!.round()) : snap.data!;
-        final style = theme.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-        return Column(
-          children: [
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                activeTrackColor: CassettePalette.of(context).label.withValues(alpha: 0.6),
-                inactiveTrackColor: CassettePalette.of(context).secondary.withValues(alpha: 0.2),
-                thumbColor: CassettePalette.of(context).label,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0),
-              ),
-              child: Slider(
-                value: ms == 0 ? 0 : pos.inMilliseconds.clamp(0, ms).toDouble(),
-                max: ms == 0 ? 1 : ms.toDouble(),
-                onChanged: ms == 0 ? null : (v) => setState(() => dragging = v),
-                onChangeEnd: (v) async {
-                  await ref.read(playbackControllerProvider).seek(Duration(milliseconds: v.round()));
-                  if (mounted) setState(() => dragging = null);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(formatClock(pos), style: style),
-                  Text('-${formatClock(total - pos)}', style: style),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }
 
 /// The chapter playing and where it started, like the Swift app's ticker.

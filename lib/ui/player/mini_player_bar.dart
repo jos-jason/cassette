@@ -46,6 +46,7 @@ class MiniPlayerBar extends ConsumerWidget {
     return Frosted(
       radius: 16,
       color: c.cell,
+      bordered: false,
       child: Material(
         color: Colors.transparent,
         child: InkWell(

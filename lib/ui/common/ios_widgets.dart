@@ -616,10 +616,15 @@ class Frosted extends StatelessWidget {
     required this.child,
     required this.radius,
     this.color,
+    this.bordered = true,
   });
   final Widget child;
   final double radius;
   final Color? color;
+
+  /// A thin glass outline (the tab capsules have one; the mini player
+  /// doesn't, as in the Swift app).
+  final bool bordered;
 
   @override
   Widget build(BuildContext context) {
@@ -633,7 +638,7 @@ class Frosted extends StatelessWidget {
           decoration: BoxDecoration(
             color: (color ?? c.glass).withValues(alpha: 0.82),
             borderRadius: shape,
-            border: Border.all(color: c.glassBorder),
+            border: bordered ? Border.all(color: c.glassBorder) : null,
           ),
           child: child,
         ),

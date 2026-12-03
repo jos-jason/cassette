@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoSearchTextField;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,22 +13,52 @@ import '../common/cassette_icons.dart';
 import '../common/ios_widgets.dart';
 import '../theme.dart';
 import 'book_tile.dart';
+import 'export_selection.dart';
 import 'cassette_spine.dart';
 import 'import_flow.dart';
 import 'relink_flow.dart';
 import 'server_shelf.dart';
 
-/// The Library tab: every book in the chosen sort order.
-class LibraryScreen extends ConsumerWidget {
+/// The Library tab: every book in the chosen sort order, with search
+/// (by title or author, as in the Swift app).
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  var _searching = false;
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() => setState(() {
+        _searching = !_searching;
+        if (!_searching) _query.clear();
+      });
+
+  @override
+  Widget build(BuildContext context) {
     final books = ref.watch(sortedBooksProvider);
     final sort = ref.watch(sortOptionProvider);
     final source = ref.watch(librarySourceProvider);
     final spines = !ref.watch(libraryLookProvider).simple;
-    Widget list(List<Book> books) => _BookList(books: books, bySeries: sort == BookSortOption.series, spines: spines);
+    final query = _query.text.trim().toLowerCase();
+    Widget list(List<Book> all) {
+      final shown = query.isEmpty
+          ? all
+          : [for (final b in all) if (b.title.toLowerCase().contains(query) || b.author.toLowerCase().contains(query)) b];
+      if (shown.isEmpty && query.isNotEmpty) {
+        return const EmptyState(icon: Icon(CupertinoIcons.search, size: 48), title: 'No matches', caption: 'Nothing in the library has that in its title or author.');
+      }
+      return _BookList(books: shown, bySeries: sort == BookSortOption.series, spines: spines);
+    }
 
     return LargeTitlePage(
       title: 'Library',
@@ -36,6 +66,11 @@ class LibraryScreen extends ConsumerWidget {
       grouped: !spines,
       actions: [
         const SyncProblemButton(),
+        BarButton(
+          tooltip: _searching ? 'Close search' : 'Search',
+          icon: _searching ? CupertinoIcons.xmark : CupertinoIcons.search,
+          onPressed: _toggleSearch,
+        ),
         // The spike screens are developer tools, not part of the app's look.
         if (const bool.fromEnvironment('CASSETTE_SPIKES')) ...[
           BarButton(
@@ -77,13 +112,36 @@ class LibraryScreen extends ConsumerWidget {
           const _AddButton(),
         ]),
       ],
-      body: source != null
-          ? ServerShelf(key: ValueKey(source), source: source, builder: list)
-          : books.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Could not load the library: $e')),
-              data: (books) => books.isEmpty ? const _EmptyLibrary() : list(books),
+      body: Column(
+        children: [
+          if (_searching)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CupertinoSearchTextField(
+                      controller: _query,
+                      autofocus: true,
+                      placeholder: 'Search by title or author',
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  TextButton(onPressed: _toggleSearch, child: const Text('Cancel')),
+                ],
+              ),
             ),
+          Expanded(
+            child: source != null
+                ? ServerShelf(key: ValueKey(source), source: source, builder: list)
+                : books.when(
+                    loading: () => const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(child: Text('Could not load the library: $e')),
+                    data: (books) => books.isEmpty ? const _EmptyLibrary() : list(books),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -138,6 +196,13 @@ class _AddButton extends ConsumerWidget {
             },
             child: const Text('Export library…'),
           ),
+          MenuItemButton(
+            leadingIcon: const Icon(CupertinoIcons.checkmark_circle),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => ExportSelectionScreen(books: books)),
+            ),
+            child: const Text('Export selected books…'),
+          ),
           if (ref.read(missingBooksProvider).value?.isNotEmpty ?? false)
             MenuItemButton(
               leadingIcon: const Icon(CupertinoIcons.link),
@@ -145,6 +210,7 @@ class _AddButton extends ConsumerWidget {
               child: const Text('Find missing audio…'),
             ),
         ],
+        if (!filled) ...[const Divider(), ...sourceMenuItems(context, ref)],
       ],
       builder: (_, menu, _) {
         void toggle() => menu.isOpen ? menu.close() : menu.open();

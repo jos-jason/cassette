@@ -18,8 +18,8 @@ import '../theme.dart';
 import 'book_tile.dart';
 import 'format.dart';
 
-/// The library's title: which library is shown, and a menu to switch
-/// between the books on this device and each server's libraries.
+/// The library's title: the name of the library shown. Switching
+/// libraries, servers and sync are in the + menu ([sourceMenuItems]).
 class LibrarySourceButton extends ConsumerWidget {
   const LibrarySourceButton({super.key});
 
@@ -33,75 +33,71 @@ class LibrarySourceButton extends ConsumerWidget {
           servers.where((x) => x.id == s.serverId).firstOrNull?.displayName ??
           'Server',
     };
-    return MenuAnchor(
-      menuChildren: [
-        _choice(context, ref, null, 'My library', CupertinoIcons.device_phone_portrait, source == null),
-        for (final server in servers) ...[
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-            child: Text(server.displayName, style: Theme.of(context).textTheme.labelMedium),
-          ),
-          ..._libraries(context, ref, server, source),
-        ],
-        const Divider(),
-        MenuItemButton(
-          leadingIcon: const Icon(CupertinoIcons.rectangle_stack),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersScreen())),
-          child: Text(servers.isEmpty ? 'Add an Audiobookshelf server…' : 'Audiobookshelf servers…'),
-        ),
-        MenuItemButton(
-          leadingIcon: const Icon(CupertinoIcons.arrow_2_circlepath),
-          onPressed: () => openSyncScreen(context),
-          child: const Text('Sync…'),
-        ),
-      ],
-      builder: (context, menu, _) => InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => menu.isOpen ? menu.close() : menu.open(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 6),
-            Icon(CupertinoIcons.chevron_down, size: 18, color: CassettePalette.of(context).secondary),
-          ]),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text(title, overflow: TextOverflow.ellipsis),
     );
   }
+}
 
-  List<Widget> _libraries(BuildContext context, WidgetRef ref, AbsServer server, LibrarySource? current) {
-    final load = ref.watch(absLibrariesProvider(server.id)).value;
-    final libraries = load?.value ?? const [];
-    if (libraries.isEmpty) {
-      return [
-        MenuItemButton(
-          leadingIcon: Icon(load?.error is AbsAuthException ? CupertinoIcons.person_crop_circle : CupertinoIcons.wifi_slash),
-          onPressed: load?.error is AbsAuthException ? () => openSignIn(context, replacing: server) : null,
-          child: Text(load == null || load.loading
-              ? 'Loading…'
-              : load.error is AbsAuthException
-                  ? 'Sign in again…'
-                  : load.error != null
-                      ? 'Can\'t reach it'
-                      : 'No book libraries'),
-        ),
-      ];
-    }
+/// Which library to show (the books on this device, or a server's), then
+/// the servers and sync, for the + menu.
+List<Widget> sourceMenuItems(BuildContext context, WidgetRef ref) {
+  final source = ref.watch(librarySourceProvider);
+  final servers = ref.watch(absServersProvider);
+  final label = Theme.of(context).textTheme.labelMedium?.copyWith(color: CassettePalette.of(context).secondary);
+  Widget heading(String text) => Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 2), child: Text(text, style: label));
+  return [
+    heading('Library'),
+    _choice(context, ref, null, 'My library', CupertinoIcons.device_phone_portrait, source == null),
+    for (final server in servers) ...[
+      heading(server.displayName),
+      ..._libraries(context, ref, server, source),
+    ],
+    const Divider(),
+    MenuItemButton(
+      leadingIcon: const Icon(CupertinoIcons.rectangle_stack),
+      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersScreen())),
+      child: Text(servers.isEmpty ? 'Add an Audiobookshelf server…' : 'Audiobookshelf servers…'),
+    ),
+    MenuItemButton(
+      leadingIcon: const Icon(CupertinoIcons.arrow_2_circlepath),
+      onPressed: () => openSyncScreen(context),
+      child: const Text('Sync…'),
+    ),
+  ];
+}
+
+List<Widget> _libraries(BuildContext context, WidgetRef ref, AbsServer server, LibrarySource? current) {
+  final load = ref.watch(absLibrariesProvider(server.id)).value;
+  final libraries = load?.value ?? const [];
+  if (libraries.isEmpty) {
     return [
-      for (final l in libraries)
-        _choice(context, ref, LibrarySource(server.id, l.id), l.name, CupertinoIcons.rectangle_stack, current == LibrarySource(server.id, l.id)),
+      MenuItemButton(
+        leadingIcon: Icon(load?.error is AbsAuthException ? CupertinoIcons.person_crop_circle : CupertinoIcons.wifi_slash),
+        onPressed: load?.error is AbsAuthException ? () => openSignIn(context, replacing: server) : null,
+        child: Text(load == null || load.loading
+            ? 'Loading…'
+            : load.error is AbsAuthException
+                ? 'Sign in again…'
+                : load.error != null
+                    ? 'Can\'t reach it'
+                    : 'No book libraries'),
+      ),
     ];
   }
-
-  Widget _choice(BuildContext context, WidgetRef ref, LibrarySource? source, String label, IconData icon, bool selected) => MenuItemButton(
-        leadingIcon: Icon(icon),
-        trailingIcon: selected ? const Icon(CupertinoIcons.checkmark_alt) : null,
-        onPressed: () => ref.read(librarySourceProvider.notifier).set(source),
-        child: Text(label),
-      );
+  return [
+    for (final l in libraries)
+      _choice(context, ref, LibrarySource(server.id, l.id), l.name, CupertinoIcons.rectangle_stack, current == LibrarySource(server.id, l.id)),
+  ];
 }
+
+Widget _choice(BuildContext context, WidgetRef ref, LibrarySource? source, String label, IconData icon, bool selected) => MenuItemButton(
+      leadingIcon: Icon(icon),
+      trailingIcon: selected ? const Icon(CupertinoIcons.checkmark_alt) : null,
+      onPressed: () => ref.read(librarySourceProvider.notifier).set(source),
+      child: Text(label),
+    );
 
 /// A server library's books, sorted and shown like the device's ones, from
 /// what was saved last time until the server answers.
