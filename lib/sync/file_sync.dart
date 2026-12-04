@@ -443,7 +443,7 @@ class FileNotComplete implements Exception {
 String describeFileError(Object e) => switch (e) {
       FileNotComplete() => e.toString(),
       SyncFileMissing() => 'A file hasn\'t arrived yet. Try again in a moment.',
-      SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there?",
+      SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there? If not, choose it again on the Sync screen.",
       FileSystemException(:final message, :final osError) =>
         osError?.errorCode == 28 ? 'There isn\'t enough space.' : 'Couldn\'t use a file: ${osError?.message ?? message}.',
       // The server's and the network's, in the same words as for sync.

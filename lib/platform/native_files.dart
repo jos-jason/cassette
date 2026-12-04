@@ -71,14 +71,68 @@ class NativeFiles {
 
   /// A bookmark for a file the user just picked, or null where bookmarks
   /// aren't needed.
-  Future<String?> createBookmark(String path) async {
+  Future<String?> createBookmark(String path, {bool writable = false}) async {
     if (!usesBookmarks) return null;
-    return _channel.invokeMethod<String>('createBookmark', {'path': path});
+    return _channel.invokeMethod<String>('createBookmark', {'path': path, 'writable': writable});
   }
 
   /// Finds a linked file again and asks the sandbox for access to it.
-  Future<ResolvedBookmark> resolveBookmark(String bookmark) async {
-    final r = await _channel.invokeMapMethod<String, Object?>('resolveBookmark', {'bookmark': bookmark});
+  Future<ResolvedBookmark> resolveBookmark(String bookmark, {bool writable = false}) async {
+    final r = await _channel.invokeMapMethod<String, Object?>('resolveBookmark', {'bookmark': bookmark, 'writable': writable});
     return ResolvedBookmark(r!['path']! as String, accessible: r['accessible'] == true, refreshed: r['bookmark'] as String?);
   }
+
+  /// iOS: a folder is chosen in Files, not typed.
+  bool get picksSyncFolder => Platform.isIOS;
+
+  /// iOS: the Files picker for the sync folder. Null if cancelled. The app
+  /// keeps access until [closeSyncFolder] or another folder is picked.
+  Future<PickedSyncFolder?> pickSyncFolder() async {
+    final r = await _channel.invokeMapMethod<String, Object?>('pickSyncFolder');
+    if (r == null) return null;
+    return PickedSyncFolder(r['path']! as String, r['name']! as String, r['bookmark']! as String);
+  }
+
+  /// Gets the sync folder back after a restart, from the bookmark saved
+  /// when it was chosen (iOS and macOS). Throws [SyncFolderAccessLost] if
+  /// the system won't give it back.
+  Future<ResolvedBookmark> openSyncFolder(String bookmark) async {
+    try {
+      if (Platform.isIOS) {
+        final r = await _channel.invokeMapMethod<String, Object?>('openSyncFolder', {'bookmark': bookmark});
+        return ResolvedBookmark(r!['path']! as String, accessible: r['accessible'] == true, refreshed: r['bookmark'] as String?);
+      }
+      return await resolveBookmark(bookmark, writable: true);
+    } on PlatformException catch (e) {
+      throw SyncFolderAccessLost(e.message ?? 'The folder is no longer available');
+    }
+  }
+
+  Future<void> closeSyncFolder() async {
+    if (Platform.isIOS) await _channel.invokeMethod<void>('closeSyncFolder');
+  }
+
+  /// iOS: waits until a file kept only online by iCloud Drive (or another
+  /// provider) is on this device.
+  Future<void> ensureLocal(String path) async {
+    if (!Platform.isIOS) return;
+    await _channel.invokeMethod<void>('ensureLocal', {'path': path});
+  }
+}
+
+/// A folder chosen in the iOS Files picker.
+class PickedSyncFolder {
+  const PickedSyncFolder(this.path, this.name, this.bookmark);
+  final String path;
+  final String name;
+  final String bookmark;
+}
+
+/// The system no longer lets the app use the sync folder.
+class SyncFolderAccessLost implements Exception {
+  const SyncFolderAccessLost(this.reason);
+  final String reason;
+
+  @override
+  String toString() => reason;
 }

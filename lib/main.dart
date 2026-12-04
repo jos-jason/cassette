@@ -60,8 +60,10 @@ Future<void> main() async {
       debugPrint('Could not reopen the last book: $e');
     }),
   );
-  // Sync, if this device syncs: starts with a sync.
+  // Sync, if this device syncs: starts with a sync. A folder from Files
+  // has to be handed back by the system first.
   try {
+    await container.read(syncFolderProvider.notifier).restoreAccess();
     container.read(syncServiceProvider);
   } catch (e) {
     debugPrint('Could not start sync: $e');

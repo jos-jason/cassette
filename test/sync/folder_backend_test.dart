@@ -112,4 +112,71 @@ void main() {
     await mac.close();
     await old.delete(recursive: true);
   });
+
+  group('a provider that keeps files online until they are used (iCloud Drive)', () {
+    // The fake provider: a file is a `.name.icloud` stub until it's asked for.
+    final fetched = <String>[];
+    Future<void> fetch(String path) async {
+      final f = File(path);
+      final stub = File('${f.parent.path}/.${f.uri.pathSegments.last}.icloud');
+      if (await stub.exists()) {
+        await stub.rename(path);
+        fetched.add(f.uri.pathSegments.last);
+      }
+    }
+
+    setUp(fetched.clear);
+
+    Future<void> goOnline(String path) async {
+      final f = File(path);
+      await f.rename('${f.parent.path}/.${f.uri.pathSegments.last}.icloud');
+    }
+
+    test('a change log that is only online is fetched, read, and read once', () async {
+      final phone = FolderSyncBackend(folder, 'phone');
+      await phone.push([change('phone', 1), change('phone', 2)]);
+      await goOnline('${folder.path}/devices/phone.jsonl');
+
+      final mac = FolderSyncBackend(folder, 'mac', materialize: fetch);
+      final page = await mac.pull(null);
+      expect(page.changes.map((c) => c.id), ['g1', 'g2']);
+      expect(fetched, ['phone.jsonl']);
+      expect((await mac.pull(page.cursor)).changes, isEmpty);
+
+      // Without the hook the stub is just a file with a strange name.
+      await goOnline('${folder.path}/devices/phone.jsonl');
+      expect((await FolderSyncBackend(folder, 'x').pull(null)).changes, isEmpty);
+    });
+
+    test('a file that is only online is there, is listed, and is fetched when downloaded', () async {
+      final sha = 'a' * 64;
+      final source = File('${folder.path}/source.bin')..writeAsBytesSync(List.generate(1000, (i) => i % 251));
+      final mac = FolderSyncBackend(folder, 'mac', materialize: fetch);
+      await mac.uploadFile(sha, source);
+      await goOnline('${folder.path}/blobs/$sha');
+
+      expect(await mac.hasFile(sha), isTrue);
+      expect((await mac.listFiles()).map((f) => f.sha256), [sha]);
+      // Sending it again doesn't start over.
+      await mac.uploadFile(sha, source);
+      expect(File('${folder.path}/blobs/$sha.part').existsSync(), isFalse);
+
+      final part = File('${folder.path}/got.part');
+      await mac.downloadFile(sha, part);
+      expect(part.readAsBytesSync(), source.readAsBytesSync());
+      expect(fetched, [sha]);
+
+      await goOnline('${folder.path}/blobs/$sha');
+      await mac.deleteFile(sha);
+      expect(await mac.hasFile(sha), isFalse);
+    });
+
+    test('a file the provider can not bring is "not here yet", not a crash', () async {
+      final sha = 'b' * 64;
+      final mac = FolderSyncBackend(folder, 'mac', materialize: (_) async => throw const FileSystemException('offline'));
+      await Directory('${folder.path}/blobs').create();
+      File('${folder.path}/blobs/.$sha.icloud').writeAsStringSync('stub');
+      await expectLater(mac.downloadFile(sha, File('${folder.path}/p.part')), throwsA(isA<Exception>()));
+    });
+  });
 }

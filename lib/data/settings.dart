@@ -102,6 +102,13 @@ class Settings {
   String? get syncFolder => _prefs.getString(_syncFolderKey);
   set syncFolder(String? v) => v == null ? _prefs.remove(_syncFolderKey) : _prefs.setString(_syncFolderKey, v);
 
+  /// What the system needs to give the app the sync folder back after a
+  /// restart (iOS, macOS), and the name to show for it.
+  String? get syncFolderBookmark => _prefs.getString(_syncFolderBookmarkKey);
+  set syncFolderBookmark(String? v) => v == null ? _prefs.remove(_syncFolderBookmarkKey) : _prefs.setString(_syncFolderBookmarkKey, v);
+  String? get syncFolderName => _prefs.getString(_syncFolderNameKey);
+  set syncFolderName(String? v) => v == null ? _prefs.remove(_syncFolderNameKey) : _prefs.setString(_syncFolderNameKey, v);
+
   /// The Cassette server account this device syncs with (JSON, no
   /// secrets), or null.
   Object? get serverAccount {
@@ -144,6 +151,8 @@ class Settings {
   static const _uploadsPausedKey = 'uploads_paused';
   static const _awayKey = 'away_too_long';
   static const _syncFolderKey = 'sync_folder';
+  static const _syncFolderBookmarkKey = 'sync_folder_bookmark';
+  static const _syncFolderNameKey = 'sync_folder_name';
   static const _serverAccountKey = 'sync_server';
   static const _deviceNameKey = 'device_name';
   static const _lastSyncedKey = 'last_synced';

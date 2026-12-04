@@ -6,6 +6,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../platform/native_files.dart';
 import '../providers.dart';
 import 'engine/backend.dart';
 import 'engine/folder_backend.dart';
@@ -37,17 +38,50 @@ class SyncFolderNotifier extends Notifier<String?> {
   /// Syncs through [folder] from now on (null: stops syncing). A new
   /// folder gets the whole library, not only what changes from now on.
   /// A device syncs through one place: this signs out of a server.
-  Future<void> set(String? folder) async {
-    if (folder == state) return;
+  ///
+  /// Where the system wants a bookmark to give the folder back after a
+  /// restart (iOS, macOS), pass it as [bookmark]; [name] is what to show.
+  Future<void> set(String? folder, {String? bookmark, String? name}) async {
+    final settings = ref.read(settingsProvider);
+    if (folder == state && bookmark == null) return;
     if (folder != null) {
       await ref.read(libraryRepositoryProvider).queueEverything();
       await ref.read(pbAccountProvider.notifier).signOut();
+    } else if (state != null) {
+      await ref.read(nativeFilesProvider).closeSyncFolder();
     }
-    ref.read(settingsProvider).syncFolder = folder;
-    ref.read(settingsProvider).lastSynced = null;
+    settings.syncFolder = folder;
+    settings.syncFolderBookmark = folder == null ? null : bookmark;
+    settings.syncFolderName = folder == null ? null : name;
+    settings.lastSynced = null;
     state = folder;
   }
+
+  /// At launch: gets the folder back from its bookmark, so reading and
+  /// writing it works again. A folder that can't be had again stays set
+  /// (sync then says so and the folder can be chosen again), not
+  /// quietly dropped.
+  Future<void> restoreAccess() async {
+    final settings = ref.read(settingsProvider);
+    final bookmark = settings.syncFolderBookmark;
+    if (state == null || bookmark == null) return;
+    try {
+      final r = await ref.read(nativeFilesProvider).openSyncFolder(bookmark);
+      if (r.refreshed != null) settings.syncFolderBookmark = r.refreshed;
+      if (r.path != state) {
+        settings.syncFolder = r.path;
+        state = r.path;
+      }
+    } on SyncFolderAccessLost catch (e) {
+      debugPrint('The sync folder is no longer available: $e');
+    } catch (e) {
+      debugPrint('Could not open the sync folder: $e');
+    }
+  }
 }
+
+/// Platform file calls; replaced in tests.
+final nativeFilesProvider = Provider<NativeFiles>((ref) => const NativeFiles());
 
 /// The folder this device syncs through; null when it doesn't sync.
 final syncFolderProvider = NotifierProvider<SyncFolderNotifier, String?>(SyncFolderNotifier.new);
@@ -128,7 +162,12 @@ final syncBackendProvider = Provider<SyncBackend?>((ref) {
   if (ref.watch(pbSessionProvider) case final session?) return session.backend;
   final folder = ref.watch(syncFolderProvider);
   if (folder == null) return null;
-  return FolderSyncBackend(Directory(folder), ref.watch(settingsProvider).deviceId);
+  final native = ref.watch(nativeFilesProvider);
+  return FolderSyncBackend(
+    Directory(folder),
+    ref.watch(settingsProvider).deviceId,
+    materialize: native.picksSyncFolder ? native.ensureLocal : null,
+  );
 });
 
 /// Sends audio and pictures, and fetches the books of other devices.

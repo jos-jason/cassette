@@ -43,6 +43,23 @@ enum CassetteFiles {
         }
       case "pickExports":
         ExportPicker.present(result: result)
+      case "pickSyncFolder":
+        SyncFolderAccess.pick(result: result)
+      case "openSyncFolder":
+        guard let b64 = (call.arguments as? [String: Any])?["bookmark"] as? String else {
+          result(FlutterError(code: "args", message: "bookmark missing", details: nil))
+          return
+        }
+        SyncFolderAccess.open(bookmark: b64, result: result)
+      case "closeSyncFolder":
+        SyncFolderAccess.close()
+        result(nil)
+      case "ensureLocal":
+        guard let path = (call.arguments as? [String: Any])?["path"] as? String else {
+          result(FlutterError(code: "args", message: "path missing", details: nil))
+          return
+        }
+        SyncFolderAccess.ensureLocal(path: path, result: result)
       case "legacyLibrary":
         result(LegacyLibrary.read())
       case "copyLegacyFile":
@@ -111,6 +128,116 @@ final class ExportPicker: NSObject, UIDocumentPickerDelegate {
   private func finish(_ paths: [String]) {
     result(paths)
     ExportPicker.current = nil
+  }
+}
+
+/// The folder this device syncs through (Files: iCloud Drive, Dropbox and
+/// the like). The user picks it once; the bookmark kept in settings gets
+/// the same access back on every launch, and the access stays open until
+/// the folder is changed or the app ends.
+enum SyncFolderAccess {
+  private static var held: URL?
+  private static var delegate: FolderPicker?
+
+  static func pick(result: @escaping FlutterResult) {
+    guard delegate == nil else {
+      result(FlutterError(code: "busy", message: "A picker is already open", details: nil))
+      return
+    }
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    picker.allowsMultipleSelection = false
+    let d = FolderPicker(result: result)
+    picker.delegate = d
+    delegate = d
+    guard let root = UIApplication.shared.connectedScenes
+      .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first
+    else {
+      delegate = nil
+      result(FlutterError(code: "window", message: "No window to show the picker in", details: nil))
+      return
+    }
+    var top = root
+    while let presented = top.presentedViewController { top = presented }
+    top.present(picker, animated: true)
+  }
+
+  fileprivate static func finishPick(_ url: URL?, result: FlutterResult) {
+    delegate = nil
+    guard let url else { return result(nil) }
+    close()
+    let ok = url.startAccessingSecurityScopedResource()
+    do {
+      let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+      if ok { held = url }
+      result(["path": url.path, "name": url.lastPathComponent, "bookmark": data.base64EncodedString()])
+    } catch {
+      if ok { url.stopAccessingSecurityScopedResource() }
+      result(FlutterError(code: "bookmark", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  /// Gets the folder back from its bookmark. Fails with "revoked" when iOS
+  /// no longer lets the app have it (the folder was deleted, or the
+  /// provider signed out).
+  static func open(bookmark: String, result: FlutterResult) {
+    guard let data = Data(base64Encoded: bookmark) else {
+      return result(FlutterError(code: "args", message: "bad bookmark", details: nil))
+    }
+    close()
+    var stale = false
+    do {
+      let url = try URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+      let ok = url.startAccessingSecurityScopedResource()
+      if ok { held = url }
+      var fresh: String?
+      if stale, ok {
+        fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil).base64EncodedString()
+      }
+      var isDir: ObjCBool = false
+      let there = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+      result(["path": url.path, "accessible": ok && there, "bookmark": fresh as Any])
+    } catch {
+      result(FlutterError(code: "revoked", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  static func close() {
+    held?.stopAccessingSecurityScopedResource()
+    held = nil
+  }
+
+  /// Waits until a file that iCloud Drive (or another provider) keeps only
+  /// online is on this device. Coordinated reads make the provider fetch it.
+  static func ensureLocal(path: String, result: @escaping FlutterResult) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let url = URL(fileURLWithPath: path)
+      let stub = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+      if FileManager.default.fileExists(atPath: stub.path) {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+      }
+      var coordinationError: NSError?
+      NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { _ in }
+      DispatchQueue.main.async {
+        if let coordinationError {
+          result(FlutterError(code: "download", message: coordinationError.localizedDescription, details: nil))
+        } else {
+          result(nil)
+        }
+      }
+    }
+  }
+}
+
+private final class FolderPicker: NSObject, UIDocumentPickerDelegate {
+  let result: FlutterResult
+  init(result: @escaping FlutterResult) { self.result = result }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    SyncFolderAccess.finishPick(urls.first, result: result)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    SyncFolderAccess.finishPick(nil, result: result)
   }
 }
 

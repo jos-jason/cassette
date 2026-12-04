@@ -89,7 +89,7 @@ void main() {
       final s = service(time)..start();
       time.flushMicrotasks();
       expect(s.status.value.phase, SyncPhase.failing);
-      expect(s.status.value.error, "Can't find the sync folder at /Volumes/Gone. Is it still there?");
+      expect(s.status.value.error, "Can't find the sync folder at /Volumes/Gone. Is it still there? If not, choose it again on the Sync screen.");
       expect(s.status.value.retryAt, DateTime.utc(2026, 11, 20).add(sec(30)));
 
       // Changes made meanwhile don't hurry it.

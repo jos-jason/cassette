@@ -76,8 +76,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 contentPadding: padding,
                 leading: const Icon(CupertinoIcons.folder),
                 title: const Text('Sync through a folder'),
-                subtitle: const Text('A folder that Dropbox, iCloud Drive or Syncthing keeps the same on your devices. '
-                    'For testing for now: choosing a folder on iPhone and Android comes later.'),
+                subtitle: Text(Platform.isAndroid
+                    ? 'A folder that Syncthing or similar keeps the same on your devices. Choosing a folder on Android comes later.'
+                    : 'A folder that iCloud Drive, Dropbox or Syncthing keeps the same on your devices.'),
                 onTap: () => _chooseFolder(context),
               ),
             ])
@@ -108,7 +109,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                   contentPadding: const EdgeInsets.only(left: 20, right: 8),
                   leading: const Icon(CupertinoIcons.folder),
                   title: const Text('Folder'),
-                  subtitle: Text(folder!),
+                  subtitle: Text(ref.watch(settingsProvider).syncFolderName ?? folder!),
                   trailing: TextButton(onPressed: () => ref.read(syncFolderProvider.notifier).set(null), child: const Text('Stop syncing')),
                 ),
               if (service != null)
@@ -190,6 +191,20 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   }
 
   Future<void> _chooseFolder(BuildContext context) async {
+    final native = ref.read(nativeFilesProvider);
+    if (native.picksSyncFolder) {
+      // iOS: the Files picker, which also gives the app lasting access.
+      try {
+        final picked = await native.pickSyncFolder();
+        if (picked == null) return;
+        await ref.read(syncFolderProvider.notifier).set(picked.path, bookmark: picked.bookmark, name: picked.name);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn\'t use that folder: $e')));
+        }
+      }
+      return;
+    }
     final path = await showDialog<String>(context: context, builder: (_) => const _FolderDialog());
     if (path == null || path.isEmpty) return;
     if (!await Directory(path).exists()) {
@@ -198,7 +213,12 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
       }
       return;
     }
-    await ref.read(syncFolderProvider.notifier).set(path);
+    // The sandboxed Mac app needs a bookmark to have the folder after a restart.
+    String? bookmark;
+    try {
+      bookmark = await native.createBookmark(path, writable: true);
+    } catch (_) {}
+    await ref.read(syncFolderProvider.notifier).set(path, bookmark: bookmark, name: path.split('/').last);
   }
 
   Future<void> _rename(BuildContext context, String current) async {

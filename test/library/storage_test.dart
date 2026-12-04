@@ -29,13 +29,13 @@ class FakeNativeFiles extends NativeFiles {
   bool get usesBookmarks => true;
 
   @override
-  Future<String?> createBookmark(String path) async {
+  Future<String?> createBookmark(String path, {bool writable = false}) async {
     created.add(path);
     return 'bm:$path';
   }
 
   @override
-  Future<ResolvedBookmark> resolveBookmark(String bookmark) async {
+  Future<ResolvedBookmark> resolveBookmark(String bookmark, {bool writable = false}) async {
     final original = bookmark.substring(3);
     final now = moved[original] ?? original;
     return ResolvedBookmark(now, accessible: true, refreshed: now == original ? null : 'bm:$now');

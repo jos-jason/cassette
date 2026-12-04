@@ -31,8 +31,10 @@ enum CassetteFiles {
       case "createBookmark":
         guard let path = args["path"] as? String else { return result(argsError) }
         do {
+          // Linked audio is only read; the sync folder is written too.
+          let writable = args["writable"] as? Bool ?? false
           let data = try URL(fileURLWithPath: path).bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            options: writable ? [.withSecurityScope] : [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
             includingResourceValuesForKeys: nil, relativeTo: nil)
           result(data.base64EncodedString())
         } catch {
@@ -52,7 +54,8 @@ enum CassetteFiles {
           // A stale bookmark still worked but should be saved again.
           var fresh: String? = nil
           if stale, ok {
-            fresh = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            let writable = args["writable"] as? Bool ?? false
+            fresh = try? url.bookmarkData(options: writable ? [.withSecurityScope] : [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
                                           includingResourceValuesForKeys: nil, relativeTo: nil).base64EncodedString()
           }
           result(["path": url.path, "accessible": ok, "bookmark": fresh as Any])

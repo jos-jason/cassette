@@ -252,7 +252,7 @@ class SyncService {
 
 /// A sync error in plain words.
 String describeSyncError(Object e) => switch (e) {
-  SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there?",
+  SyncFolderMissing(:final path) => "Can't find the sync folder at $path. Is it still there? If not, choose it again on the Sync screen.",
   PathAccessException() => "Cassette isn't allowed to use the sync folder.",
   FileSystemException(:final message, :final osError) => "Couldn't use the sync folder: ${osError?.message ?? message}.",
   ServerProblem(:final message) => message,
