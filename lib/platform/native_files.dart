@@ -82,11 +82,16 @@ class NativeFiles {
     return ResolvedBookmark(r!['path']! as String, accessible: r['accessible'] == true, refreshed: r['bookmark'] as String?);
   }
 
-  /// iOS: a folder is chosen in Files, not typed.
-  bool get picksSyncFolder => Platform.isIOS;
+  /// iOS and Android: a folder is chosen in the system's picker, not typed.
+  bool get picksSyncFolder => Platform.isIOS || Platform.isAndroid;
 
-  /// iOS: the Files picker for the sync folder. Null if cancelled. The app
-  /// keeps access until [closeSyncFolder] or another folder is picked.
+  /// Android: a folder from the picker is a `content://` address, not a
+  /// path, and is read and written through the system.
+  static bool isContentFolder(String folder) => folder.startsWith('content://');
+
+  /// The system's picker for the sync folder. Null if cancelled. On iOS
+  /// the app keeps access until [closeSyncFolder] or another folder is
+  /// picked; on Android the permission lasts until [closeSyncFolder].
   Future<PickedSyncFolder?> pickSyncFolder() async {
     final r = await _channel.invokeMapMethod<String, Object?>('pickSyncFolder');
     if (r == null) return null;
@@ -108,8 +113,13 @@ class NativeFiles {
     }
   }
 
-  Future<void> closeSyncFolder() async {
+  /// Lets go of the folder: [folder] is what was chosen (Android needs
+  /// its address to give the permission back).
+  Future<void> closeSyncFolder([String? folder]) async {
     if (Platform.isIOS) await _channel.invokeMethod<void>('closeSyncFolder');
+    if (Platform.isAndroid && folder != null && isContentFolder(folder)) {
+      await _channel.invokeMethod<void>('safRelease', {'uri': folder});
+    }
   }
 
   /// iOS: waits until a file kept only online by iCloud Drive (or another

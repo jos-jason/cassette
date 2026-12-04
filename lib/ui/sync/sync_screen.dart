@@ -77,7 +77,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 leading: const Icon(CupertinoIcons.folder),
                 title: const Text('Sync through a folder'),
                 subtitle: Text(Platform.isAndroid
-                    ? 'A folder that Syncthing or similar keeps the same on your devices. Choosing a folder on Android comes later.'
+                    ? 'A folder that Syncthing, Dropbox or similar keeps the same on your devices.'
                     : 'A folder that iCloud Drive, Dropbox or Syncthing keeps the same on your devices.'),
                 onTap: () => _chooseFolder(context),
               ),

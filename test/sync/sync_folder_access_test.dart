@@ -30,7 +30,7 @@ class FakeNative implements NativeFiles {
   }
 
   @override
-  Future<void> closeSyncFolder() async => closed++;
+  Future<void> closeSyncFolder([String? folder]) async => closed++;
 
   @override
   Future<void> ensureLocal(String path) async {}

@@ -10,6 +10,7 @@ import '../platform/native_files.dart';
 import '../providers.dart';
 import 'engine/backend.dart';
 import 'engine/folder_backend.dart';
+import 'engine/saf_folder_store.dart';
 import 'engine/sync_engine.dart';
 import 'file_sync.dart';
 import 'pocketbase/pb_account.dart';
@@ -47,8 +48,16 @@ class SyncFolderNotifier extends Notifier<String?> {
     if (folder != null) {
       await ref.read(libraryRepositoryProvider).queueEverything();
       await ref.read(pbAccountProvider.notifier).signOut();
-    } else if (state != null) {
-      await ref.read(nativeFilesProvider).closeSyncFolder();
+    }
+    // Letting go of the old folder. (On iOS choosing another one already
+    // did, and the new one must stay open.)
+    if (state != null && folder != state) {
+      final native = ref.read(nativeFilesProvider);
+      if (folder == null) {
+        await native.closeSyncFolder(state);
+      } else if (NativeFiles.isContentFolder(state!)) {
+        await native.closeSyncFolder(state);
+      }
     }
     settings.syncFolder = folder;
     settings.syncFolderBookmark = folder == null ? null : bookmark;
@@ -64,7 +73,7 @@ class SyncFolderNotifier extends Notifier<String?> {
   Future<void> restoreAccess() async {
     final settings = ref.read(settingsProvider);
     final bookmark = settings.syncFolderBookmark;
-    if (state == null || bookmark == null) return;
+    if (state == null || bookmark == null || NativeFiles.isContentFolder(state!)) return; // Android keeps its permission itself.
     try {
       final r = await ref.read(nativeFilesProvider).openSyncFolder(bookmark);
       if (r.refreshed != null) settings.syncFolderBookmark = r.refreshed;
@@ -163,6 +172,9 @@ final syncBackendProvider = Provider<SyncBackend?>((ref) {
   final folder = ref.watch(syncFolderProvider);
   if (folder == null) return null;
   final native = ref.watch(nativeFilesProvider);
+  if (NativeFiles.isContentFolder(folder)) {
+    return FolderSyncBackend.over(SafFolderStore(folder, name: ref.watch(settingsProvider).syncFolderName), ref.watch(settingsProvider).deviceId);
+  }
   return FolderSyncBackend(
     Directory(folder),
     ref.watch(settingsProvider).deviceId,
