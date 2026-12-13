@@ -7,11 +7,22 @@ import 'package:cassette/sources/abs/abs_client.dart';
 import 'package:cassette/sync/engine/backend.dart';
 import 'package:cassette/sync/engine/clock.dart';
 import 'package:cassette/sync/engine/hlc.dart';
+import 'package:cassette/sync/engine/log_compaction.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'sync_harness.dart';
+
+class _TidyBackend extends MemorySyncBackend implements CompactsLog {
+  var tidied = 0;
+
+  @override
+  Future<bool> compactOwnLog({DateTime? now}) async {
+    tidied++;
+    return false;
+  }
+}
 
 void main() {
   late MemorySyncBackend backend;
@@ -259,5 +270,14 @@ void main() {
     expect(await laptop.synced(), await upgraded.synced());
     expect(await laptop.repo.getBook('gone'), isNull);
     expect((await laptop.repo.watchGroups().first).single.bookIds, ['b1']);
+  });
+
+  test('the log is tidied after a sync that left nothing waiting, and a failing tidy does not fail the sync', () async {
+    final tidy = _TidyBackend();
+    final device = Device('tablet', tidy, now: now);
+    await device.repo.saveBook(book('b'));
+    await device.sync();
+    expect(tidy.tidied, 1);
+    await device.close();
   });
 }

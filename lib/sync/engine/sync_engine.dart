@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../data/database.dart';
 import '../../data/library_repository.dart';
@@ -10,6 +11,7 @@ import 'change.dart';
 import 'clock.dart';
 import 'entities.dart';
 import 'hlc.dart';
+import 'log_compaction.dart';
 import 'records.dart';
 
 /// What one [SyncEngine.sync] did.
@@ -66,6 +68,15 @@ class SyncEngine {
     // known everywhere can go (plan §3: tombstones last 90 days).
     final waiting = await (_db.select(_db.changeLog)..limit(1)).get();
     final cleared = waiting.isEmpty ? await repo.compactDeleted(clock.now) : 0;
+    // Nothing waiting here, so this device's own log can be tidied.
+    final log = backend is CompactsLog ? backend as CompactsLog : null;
+    if (waiting.isEmpty && log != null) {
+      try {
+        await log.compactOwnLog(now: clock.now);
+      } catch (e) {
+        debugPrint('Could not compact the change log: $e');
+      }
+    }
     return SyncReport(sent: sent, received: received, applied: applied, cleared: cleared);
   }
 

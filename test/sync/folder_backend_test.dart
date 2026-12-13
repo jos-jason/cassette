@@ -5,6 +5,7 @@ import 'package:cassette/domain/models.dart';
 import 'package:cassette/sync/engine/change.dart';
 import 'package:cassette/sync/engine/folder_backend.dart';
 import 'package:cassette/sync/engine/hlc.dart';
+import 'package:cassette/sync/engine/log_compaction.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sync_harness.dart';
@@ -111,6 +112,126 @@ void main() {
     await phone.close();
     await mac.close();
     await old.delete(recursive: true);
+  });
+
+  group('a log that grew long is replaced by its compacted form', () {
+    // The same group's name, edited again and again.
+    Change edit(String device, int n, {String id = 'g1', Map<String, Object?>? fields}) =>
+        Change(entity: 'group', id: id, hlc: Hlc(1700000000000 + n, 0, device), fields: fields ?? {'name': 'Name $n'});
+    final now = DateTime.fromMillisecondsSinceEpoch(1700000100000);
+
+    List<String> logs() => [for (final f in Directory('${folder.path}/devices').listSync()) f.uri.pathSegments.last]..sort();
+
+    test('only what still counts stays, and it applies the same', () {
+      final log = [
+        edit('phone', 1),
+        edit('phone', 2, fields: {'name': 'Two', 'color': 'red'}),
+        edit('phone', 3, fields: {'color': 'blue'}),
+        edit('phone', 4, id: 'g2'),
+      ];
+      final kept = compactChanges(log, now: now);
+      expect(kept.map((c) => '${c.id} ${c.fields}'), ['g1 {color: blue, name: Two}', 'g1 {color: blue}', 'g2 {name: Name 4}']);
+    });
+
+    test('a record deleted long ago goes; one deleted lately, or brought back, stays', () {
+      final old = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
+      Change at(String id, int ms, Map<String, Object?> f) => Change(entity: 'group', id: id, hlc: Hlc(ms, 0, 'phone'), fields: f);
+      final kept = compactChanges([
+        at('gone', old, {'name': 'x'}),
+        at('gone', old + 1, {'deleted': true}),
+        at('recent', old, {'name': 'y'}),
+        at('recent', now.millisecondsSinceEpoch - 1000, {'deleted': true}),
+        at('back', old, {'name': 'z'}),
+        at('back', old + 1, {'deleted': true}),
+        at('back', old + 2, {'deleted': false}),
+      ], now: DateTime.utc(2026, 11, 1));
+      expect(kept.map((c) => c.id).toSet(), {'recent', 'back'});
+    });
+
+    test('too short, or little to gain: left alone', () async {
+      final phone = FolderSyncBackend(folder, 'phone');
+      await phone.push([for (var i = 0; i < 20; i++) edit('phone', i)]);
+      expect(await phone.compactOwnLog(now: now), isFalse, reason: 'under a megabyte');
+      await phone.push([for (var i = 0; i < 20; i++) edit('phone', 100 + i, id: 'x$i')]);
+      expect(await phone.compactOwnLog(now: now, minBytes: 0), isFalse, reason: 'half of it is still needed');
+      expect(logs(), ['phone.jsonl']);
+    });
+
+    test('the next log is written, new pulls read it, and the old one goes after a day', () async {
+      final phone = FolderSyncBackend(folder, 'phone');
+      final mac = FolderSyncBackend(folder, 'mac');
+      await phone.push([for (var i = 0; i < 50; i++) edit('phone', i)]);
+      final before = await mac.pull(null);
+      expect(before.changes, hasLength(50));
+
+      expect(await phone.compactOwnLog(now: now, minBytes: 0), isTrue);
+      expect(logs(), ['phone.1.jsonl', 'phone.jsonl']);
+      expect(File('${folder.path}/devices/phone.1.jsonl').readAsLinesSync(), hasLength(1));
+
+      // One that was reading the old log moves on to the new one.
+      await phone.push([edit('phone', 60, id: 'g2')]);
+      final after = await mac.pull(before.cursor);
+      expect(after.changes.map((c) => '${c.id} ${c.fields}'), ['g1 {name: Name 49}', 'g2 {name: Name 60}']);
+      expect((await mac.pull(after.cursor)).changes, isEmpty);
+      expect(File('${folder.path}/devices/phone.jsonl').readAsLinesSync(), hasLength(50), reason: 'the old log is untouched');
+
+      // One new to the folder reads only the new log.
+      expect((await FolderSyncBackend(folder, 'tablet').pull(null)).changes, hasLength(2));
+
+      // The old log stays a day, then goes.
+      expect(await phone.compactOwnLog(now: DateTime.now().add(const Duration(hours: 2))), isFalse);
+      expect(logs(), ['phone.1.jsonl', 'phone.jsonl']);
+      await phone.compactOwnLog(now: DateTime.now().add(const Duration(days: 2)));
+      expect(logs(), ['phone.1.jsonl']);
+      expect((await mac.pull(after.cursor)).changes, isEmpty);
+    });
+
+    test('a half-written new log is started over, and compacting again goes on from the newest', () async {
+      final phone = FolderSyncBackend(folder, 'phone');
+      await phone.push([for (var i = 0; i < 50; i++) edit('phone', i)]);
+      File('${folder.path}/devices/phone.1.jsonl.part').writeAsStringSync('{"entity":"gro');
+      expect(await phone.compactOwnLog(now: now, minBytes: 0), isTrue);
+      expect(logs(), ['phone.1.jsonl', 'phone.jsonl']);
+      expect(File('${folder.path}/devices/phone.1.jsonl').readAsLinesSync(), hasLength(1));
+
+      await phone.push([for (var i = 100; i < 150; i++) edit('phone', i)]);
+      expect(await phone.compactOwnLog(now: now, minBytes: 0), isTrue);
+      expect(logs(), contains('phone.2.jsonl'));
+      expect((await FolderSyncBackend(folder, 'mac').pull(null)).changes.single.fields, {'name': 'Name 149'});
+    });
+
+    test('a new device ends up with the same library as one that saw the whole history', () async {
+      var time = DateTime.utc(2026, 11, 20, 9);
+      DateTime clock() => time;
+      final phone = Device('phone', FolderSyncBackend(folder, 'phone'), now: clock);
+      await phone.repo.saveBook(book('b'));
+      for (var i = 0; i < 30; i++) {
+        time = time.add(const Duration(minutes: 1));
+        await phone.repo.updateBook('b', (b) => b.copyWith(author: 'Author $i'));
+        await phone.repo.saveBookmark(Bookmark(id: 'm', bookId: 'b', time: Duration(minutes: i), label: 'Mark $i'));
+      }
+      await phone.sync();
+      final early = Device('mac', FolderSyncBackend(folder, 'mac'), now: clock);
+      await early.sync();
+
+      // The engine tidies the log when a sync leaves nothing waiting.
+      final backend = phone.backend as FolderSyncBackend;
+      expect(await backend.compactOwnLog(now: time, minBytes: 0), isTrue);
+      time = time.add(const Duration(minutes: 1));
+      await phone.repo.updateBook('b', (b) => b.copyWith(title: 'Dune Messiah'));
+      await phone.sync();
+      await early.sync();
+
+      final late = Device('tablet', FolderSyncBackend(folder, 'tablet'), now: clock);
+      await late.sync();
+      expect(await late.synced(), await phone.synced());
+      expect(await early.synced(), await phone.synced());
+      expect(await phone.db.select(phone.db.fieldClocks).get(), isNotEmpty);
+
+      await phone.close();
+      await early.close();
+      await late.close();
+    });
   });
 
   group('a provider that keeps files online until they are used (iCloud Drive)', () {

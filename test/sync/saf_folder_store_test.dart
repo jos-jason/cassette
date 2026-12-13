@@ -146,6 +146,25 @@ void main() {
     await expectLater(backend.downloadFile(sha, File('${tmp.path}/x')), throwsA(isA<SyncFileMissing>()));
   });
 
+  test('a long log is replaced by a compacted one through the picked folder', () async {
+    final phone = FolderSyncBackend.over(store(), 'phone');
+    final tablet = FolderSyncBackend.over(store(), 'tablet');
+    await phone.push([for (var i = 0; i < 40; i++) Change(entity: 'group', id: 'g', hlc: Hlc(1700000000000 + i, 0, 'phone'), fields: {'name': 'N$i'})]);
+    final first = await tablet.pull(null);
+    expect(first.changes, hasLength(40));
+
+    expect(await phone.compactOwnLog(minBytes: 0), isTrue);
+    expect(provider.files.keys.toSet(), {'devices/phone.jsonl', 'devices/phone.1.jsonl'}, reason: 'no part file left behind');
+    await phone.push([change('phone', 99)]);
+    final next = await tablet.pull(first.cursor);
+    expect(next.changes.map((c) => c.id), ['g', 'g99']);
+    expect(next.changes.first.fields, {'name': 'N39'});
+
+    // The provider says the old one is from long ago: it goes.
+    await phone.compactOwnLog(minBytes: 1 << 30);
+    expect(provider.files.keys.toSet(), {'devices/phone.1.jsonl'});
+  });
+
   test('a folder the system no longer allows is missing, not empty', () async {
     final backend = FolderSyncBackend.over(store(), 'phone');
     provider.rootThere = false;
