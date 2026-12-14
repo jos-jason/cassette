@@ -41,6 +41,15 @@ abstract class SyncBackend {
   Future<void> deleteFile(String sha256);
 }
 
+/// A backend that can say when another device has sent something, so it
+/// arrives at once and not at the next timed sync.
+abstract class LiveChanges {
+  /// An event each time there is (probably) something new to pull, other
+  /// than what [ownDevice] sent. Listening holds a connection open;
+  /// cancel to close it. It reconnects by itself and never fails.
+  Stream<void> remoteChanged(String ownDevice);
+}
+
 class StoredFile {
   const StoredFile(this.sha256, this.size, this.modified);
   final String sha256;

@@ -5,6 +5,7 @@ import '../engine/backend.dart';
 import '../engine/change.dart';
 import 'blob_transfer.dart';
 import 'pb_client.dart';
+import 'pb_realtime.dart';
 
 /// The version of the server's schema this app speaks (`schema` in
 /// `server/pb_hooks/cassette.pb.js`).
@@ -55,7 +56,7 @@ Future<int> checkCassetteServer(PbClient pb) async {
 /// is stored once: the server refuses the copy, which is fine. The
 /// engine merges the same change idempotently, so nothing here needs to
 /// worry about seeing one twice either.
-class PocketBaseBackend implements SyncBackend {
+class PocketBaseBackend implements SyncBackend, LiveChanges {
   PocketBaseBackend(this.pb, {this.batchSize = 100, this.retryDelay = const Duration(milliseconds: 500), BlobTransfer? blobs})
       : blobs = blobs ?? BlobTransfer(pb);
 
@@ -144,6 +145,9 @@ class PocketBaseBackend implements SyncBackend {
     }
     return PullPage(changes, '$last', more: items.length >= limit);
   }
+
+  @override
+  Stream<void> remoteChanged(String ownDevice) => pbChanges(pb, ownDevice: ownDevice);
 
   // MARK: Files
 

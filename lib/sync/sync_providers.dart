@@ -249,6 +249,7 @@ final syncServiceProvider = Provider<SyncService?>((ref) {
     now: DateTime.now,
     needsNetwork: session != null,
     lastSynced: settings.lastSynced,
+    remote: backend is LiveChanges ? () => (backend as LiveChanges).remoteChanged(settings.deviceId) : null,
     onSynced: (at) => settings.lastSynced = at,
   );
   final controller = ref.watch(playbackControllerProvider);

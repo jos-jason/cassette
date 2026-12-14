@@ -9,6 +9,21 @@ routerAdd("GET", "/api/cassette/info", (e) => {
   return e.json(200, { app: "cassette", schema: 1 });
 });
 
+// Uploads that were started and never finished keep their pieces for
+// good otherwise. Once a day, one that has had nothing new for 14 days
+// (CASSETTE_UPLOAD_DAYS) goes, pieces and all. A device that comes back
+// to it starts the file again.
+cronAdd("cassette-uploads", "17 3 * * *", () => {
+  const set = $os.getenv("CASSETTE_UPLOAD_DAYS");
+  const days = set === "" || isNaN(Number(set)) ? 14 : Number(set);
+  const cutoff = new Date(Date.now() - days * 86400000).toISOString().replace("T", " ");
+  const stale = $app.findRecordsByFilter("blobs", "complete = false && created < {:cutoff}", "created", 500, 0, { cutoff });
+  for (const blob of stale) {
+    const recent = $app.findRecordsByFilter("blob_chunks", "blob = {:id} && created >= {:cutoff}", "", 1, 0, { id: blob.id, cutoff });
+    if (recent.length === 0) $app.delete(blob);
+  }
+});
+
 // Numbers each change in the order the server stored it. Writes are one
 // at a time, so max + 1 inside the saving transaction never repeats.
 onRecordCreate((e) => {

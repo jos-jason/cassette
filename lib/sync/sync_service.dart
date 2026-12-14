@@ -56,6 +56,9 @@ class SyncStatus {
 /// - just after a pause ([pauseDelay], once the player has saved the
 ///   place), so another device can pick it up;
 /// - every [playingInterval] while playing, otherwise every [idleInterval];
+/// - shortly after [remote] says another device sent something
+///   ([remoteDelay], so a burst makes one sync), listening only while
+///   the app is on screen and online;
 /// - once more as the app leaves the screen, and not again until it's
 ///   back (phones stop background work anyway).
 ///
@@ -70,6 +73,8 @@ class SyncService {
     this.needsNetwork = true,
     DateTime? lastSynced,
     this.onSynced,
+    this.remote,
+    this.remoteDelay = const Duration(seconds: 1),
     this.localChangeDelay = const Duration(seconds: 10),
     this.pauseDelay = const Duration(seconds: 2),
     this.playingInterval = const Duration(minutes: 2),
@@ -90,6 +95,12 @@ class SyncService {
   final void Function(DateTime at)? onSynced;
 
   final Duration localChangeDelay;
+
+  /// Says when another device sent something (a server that can).
+  final Stream<void> Function()? remote;
+  final Duration remoteDelay;
+  StreamSubscription<void>? _listening;
+  Timer? _remoteSoon;
   final Duration pauseDelay;
   final Duration playingInterval;
   final Duration idleInterval;
@@ -114,7 +125,29 @@ class SyncService {
   void start() {
     if (_started) return;
     _started = true;
+    _listen();
     unawaited(syncNow());
+  }
+
+  /// Listens to [remote] while that makes sense, and not otherwise.
+  void _listen() {
+    final wanted = _started && !_disposed && _foreground && (_online || !needsNetwork);
+    if (!wanted) {
+      _remoteSoon?.cancel();
+      unawaited(_listening?.cancel());
+      _listening = null;
+    } else if (remote case final open? when _listening == null) {
+      _listening = open().listen((_) => _remoteChange());
+    }
+  }
+
+  void _remoteChange() {
+    // While failing, the retry timer decides.
+    if (!_started || _disposed || !_foreground || _failures > 0) return;
+    // The first event of a burst starts the clock; later ones don't push
+    // it back, so a steady stream still gets through.
+    if (_remoteSoon?.isActive ?? false) return;
+    _remoteSoon = Timer(remoteDelay, () => unawaited(syncNow()));
   }
 
   /// A change was made on this device.
@@ -143,6 +176,7 @@ class SyncService {
     if (foreground == _foreground) return;
     _foreground = foreground;
     if (!_started || _disposed) return;
+    _listen();
     if (foreground) {
       unawaited(syncNow());
     } else {
@@ -158,6 +192,7 @@ class SyncService {
     if (online == _online) return;
     _online = online;
     if (!_started || _disposed || !needsNetwork) return;
+    _listen();
     if (online) {
       _failures = 0;
       unawaited(syncNow());
@@ -243,6 +278,7 @@ class SyncService {
     _soon?.cancel();
     _afterPause?.cancel();
     _next?.cancel();
+    _listen(); // Disposed, so this closes it.
     try {
       await _running;
     } catch (_) {}

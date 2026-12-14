@@ -1,11 +1,113 @@
 # Cassette server
 
-The sync server is stock [PocketBase](https://pocketbase.io) plus the
-migrations in `pb_migrations/` and one small hooks file in `pb_hooks/`.
-The full setup (docker-compose, Caddy, self-hosting guide) comes later
-in Phase 8; for now this is enough to run it locally.
+A Cassette server keeps your library, places, bookmarks and (if you want)
+your audio in step between your devices, and your friends' between
+theirs. Nobody sees anyone else's library. If you'd rather not run a
+server, the app can also sync through a folder (Dropbox, iCloud Drive,
+Syncthing).
 
-## Run locally
+It is stock [PocketBase](https://pocketbase.io) plus the migrations in
+`pb_migrations/` and one small hooks file in `pb_hooks/`.
+
+## What you need
+
+- A machine that stays on: a small VPS, or a computer or NAS at home.
+- [Docker](https://docs.docker.com/get-docker/) with Compose.
+- A domain name, or a subdomain, pointing at that machine.
+- Ports 80 and 443 reachable from the internet (for the certificate and
+  the app). See "At home without open ports" below otherwise.
+- Disk for the audio: an audiobook is often 200–600 MB, and each person's
+  copy is stored once per account. Fifty books is roughly 20 GB.
+
+## First start
+
+Copy this `server/` folder to the machine, then in it:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set `CASSETTE_DOMAIN`. Then:
+
+```bash
+docker compose up -d --build
+```
+
+Make yourself the admin:
+
+```bash
+docker compose exec cassette /pb/pocketbase superuser upsert you@example.com 'a-long-password' --dir=/pb/pb_data
+```
+
+Open `https://your-domain/_/`, sign in, and:
+
+1. Under **Collections → users**, add an account for each person (email
+   and password). Nobody can register on their own.
+2. Under **Settings → Application**, set "User IP proxy headers" to
+   `X-Forwarded-For`, so the server sees each visitor's address and not
+   Caddy's.
+
+In the app: **Sync → Sync through a Cassette server**, with
+`https://your-domain` and the email and password.
+
+Sign-ins last 60 days and the app renews its own each time it syncs.
+Changing someone's password signs their devices out.
+
+## Backups
+
+Everything is in the `pb_data` volume. In the admin UI, **Settings →
+Backups** makes a zip of it, on a schedule if you like, and can restore
+one. The zip includes the audio, so it can be large. Keep a copy on
+another machine.
+
+To copy the whole volume by hand, stop the server first:
+
+```bash
+docker compose stop cassette
+docker compose cp cassette:/pb/pb_data ./backups
+docker compose start cassette
+```
+
+To restore such a copy onto a stopped server:
+
+```bash
+docker compose cp ./backups/. cassette:/pb/pb_data
+```
+
+## Upgrading
+
+Make a backup, get the new `server/` files (keep your `.env`), then:
+
+```bash
+docker compose up -d --build
+```
+
+New migrations apply themselves on start. The app says so when the server
+is older or newer than it can work with, so update both around the same
+time.
+
+## Storing audio somewhere cheaper (optional)
+
+A VPS disk is costly for hundreds of GB. PocketBase can keep files on any
+S3-compatible store (Backblaze B2, for example): **Settings → Files
+storage**. Turn it on before people upload, because files already on disk
+are not moved for you. The database stays in `pb_data`, so it still needs
+backing up.
+
+## At home without open ports
+
+If your connection can't take incoming connections, use a tunnel
+(Tailscale or Cloudflare Tunnel, for example) to reach the `cassette`
+service on port 8090, and leave the `caddy` service out. Note that a
+tunnel may limit request size: each piece of audio is 8 MB.
+
+## What has been tested
+
+The migrations, hooks, sync, uploads, live updates and the cleanup have
+been run against PocketBase 0.40.6 on a Mac. The Docker setup and Caddy
+have **not** been run yet, nor any server on the public internet.
+
+## Run locally, without Docker (for development)
 
 ```bash
 pocketbase serve --http=127.0.0.1:8090 --dir=pb_data \
@@ -14,17 +116,9 @@ pocketbase serve --http=127.0.0.1:8090 --dir=pb_data \
 
 Migrations apply themselves on start. The hooks file has to be there too:
 without it the app says the server doesn't look like a Cassette server.
-
-## Accounts
-
-Accounts are invite-only: nobody can register themselves (the migration
-turns that off). Create each account in the admin UI at
-http://127.0.0.1:8090/_/ under `users`, and give the person their email
-and password. In the app: Sync → Sync through a Cassette server.
-
-Sign-ins last 60 days and the app renews its own each time it syncs.
-Changing someone's password signs their devices out. First make yourself an admin with
-`pocketbase superuser upsert you@example.com <password> --dir=pb_data`.
+Make an admin with
+`pocketbase superuser upsert you@example.com <password> --dir=pb_data`,
+then add accounts at http://127.0.0.1:8090/_/.
 
 ## Collections so far
 
@@ -39,6 +133,13 @@ Changing someone's password signs their devices out. First make yourself an admi
   `complete` is set once every chunk is up.
 - `blob_chunks`: the file's 8 MB pieces, one file per record, unique on
   `(blob, idx)`, write-once, downloadable only with a file token.
+
+The app listens to the realtime stream of `changes`
+(`lib/sync/pocketbase/pb_realtime.dart`) while it's on screen, and syncs
+when another device has stored something.
+
+A daily job deletes uploads that were never finished and have had nothing
+new for 14 days (`CASSETTE_UPLOAD_DAYS`).
 
 `GET /api/cassette/info` (also from the hooks file) says which schema the
 server has, so the app can tell when the server is too old or too new

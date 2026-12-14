@@ -11,11 +11,12 @@ void main() {
   late Object? failWith;
   late Completer<void>? hold;
 
-  SyncService service(FakeAsync time, {bool needsNetwork = true}) {
+  SyncService service(FakeAsync time, {bool needsNetwork = true, Stream<void> Function()? remote}) {
     final start = time.elapsed;
     return SyncService(
       now: () => DateTime.utc(2026, 11, 20).add(time.elapsed),
       needsNetwork: needsNetwork,
+      remote: remote,
       runSync: () async {
         runs.add(time.elapsed - start);
         if (hold case final h?) await h.future;
@@ -48,6 +49,53 @@ void main() {
       s.playingChanged(true);
       time.elapse(min(5));
       expect(runs, [Duration.zero, min(10), min(12), min(14)]);
+    });
+  });
+
+  test('another device sending something syncs a second later, once for a burst', () {
+    fakeAsync((time) {
+      final remote = StreamController<void>.broadcast();
+      final s = service(time, remote: () => remote.stream)..start();
+      time.flushMicrotasks();
+      runs.clear();
+      for (var i = 0; i < 5; i++) {
+        remote.add(null);
+        time.elapse(const Duration(milliseconds: 100));
+      }
+      time.elapse(sec(1));
+      expect(runs, [sec(1)]);
+      s.dispose();
+      time.flushMicrotasks();
+      expect(remote.hasListener, isFalse);
+    });
+  });
+
+  test('it listens only while on screen and online', () {
+    fakeAsync((time) {
+      final remote = StreamController<void>.broadcast();
+      final s = service(time, remote: () => remote.stream)..start();
+      time.flushMicrotasks();
+      expect(remote.hasListener, isTrue);
+
+      s.foregroundChanged(false);
+      time.flushMicrotasks();
+      expect(remote.hasListener, isFalse);
+      runs.clear();
+      remote.add(null);
+      time.elapse(min(1));
+      expect(runs, isEmpty);
+
+      s.foregroundChanged(true);
+      time.flushMicrotasks();
+      expect(remote.hasListener, isTrue);
+      s.onlineChanged(false);
+      time.flushMicrotasks();
+      expect(remote.hasListener, isFalse);
+      s.onlineChanged(true);
+      time.flushMicrotasks();
+      expect(remote.hasListener, isTrue);
+      s.dispose();
+      time.flushMicrotasks();
     });
   });
 

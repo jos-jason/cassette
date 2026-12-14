@@ -1,0 +1,9 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself.
+# It passes the realtime stream through as it comes.
+{$CASSETTE_DOMAIN} {
+	# Audio goes up in 8 MB pieces.
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy cassette:8090
+}
