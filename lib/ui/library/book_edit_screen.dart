@@ -7,12 +7,14 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../art/art_providers.dart';
 import '../../domain/models.dart';
 import '../../media/metadata/audio_metadata.dart';
 import '../../providers.dart';
 import '../common/color_picker.dart';
 import '../common/ios_widgets.dart';
 import '../theme.dart';
+import 'generate_box_art_screen.dart';
 import 'relink_flow.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../../sources/abs/server_details.dart';
@@ -125,6 +127,23 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That image couldn\'t be opened.')));
     }
+  }
+
+  Future<void> _generateBoxArt() async {
+    final typed = prompt.text.trim();
+    final made = await generateBoxArt(
+      context,
+      initialPrompt: typed.isNotEmpty
+          ? typed
+          : defaultBoxArtPrompt(title: title.text.trim(), author: author.text.trim(), genre: genre),
+    );
+    if (made == null || !mounted) return;
+    setState(() {
+      pictures![ArtKind.boxArt]!
+        ..replacement = made.bytes
+        ..removed = false;
+      prompt.text = made.prompt;
+    });
   }
 
   Future<void> _applyTextColorToSeries() async {
@@ -303,6 +322,7 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
               icon: CupertinoIcons.photo_on_rectangle,
               kind: ArtKind.boxArt,
               aspect: 5.5,
+              extra: [ActionRow(icon: CupertinoIcons.sparkles, label: 'Generate Box Art with AI…', onTap: _generateBoxArt)],
             ),
           ],
           GroupedSection(
@@ -332,6 +352,7 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
     required ArtKind kind,
     required double aspect,
     BookArt? fallback,
+    List<Widget> extra = const [],
   }) {
     final picture = pictures![kind]!;
     final store = ref.watch(fileStoreProvider);
@@ -369,6 +390,7 @@ class _BookEditScreenState extends ConsumerState<BookEditScreen> {
           ),
         ),
       ActionRow(icon: icon, label: '${picture.isSet ? 'Replace' : 'Choose'} $what', onTap: () => _choosePicture(kind)),
+      ...extra,
       if (picture.isSet)
         ActionRow(
           icon: CupertinoIcons.trash,

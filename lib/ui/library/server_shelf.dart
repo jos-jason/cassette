@@ -13,6 +13,7 @@ import '../common/ios_widgets.dart';
 import '../player/player_screen.dart';
 import '../servers/server_errors.dart';
 import '../servers/servers_screen.dart';
+import '../settings/box_art_settings_screen.dart';
 import '../sync/sync_screen.dart';
 import '../theme.dart';
 import 'book_tile.dart';
@@ -64,6 +65,11 @@ List<Widget> sourceMenuItems(BuildContext context, WidgetRef ref) {
       leadingIcon: const Icon(CupertinoIcons.arrow_2_circlepath),
       onPressed: () => openSyncScreen(context),
       child: const Text('Sync…'),
+    ),
+    MenuItemButton(
+      leadingIcon: const Icon(CupertinoIcons.sparkles),
+      onPressed: () => openBoxArtSettings(context),
+      child: const Text('Box art generation…'),
     ),
   ];
 }
