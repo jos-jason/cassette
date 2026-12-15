@@ -10,6 +10,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     CassetteFiles.register(messenger: flutterViewController.engine.binaryMessenger)
+    SiriBridge.register(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

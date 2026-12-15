@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'data/settings.dart';
 import 'library/legacy/legacy_library.dart';
 import 'library/legacy/legacy_migration.dart';
 import 'platform/native_files.dart';
+import 'platform/siri.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
@@ -56,9 +58,18 @@ Future<void> main() async {
   );
   // The last book comes back paused, so the mini player is there at launch.
   unawaited(
-    container.read(playbackControllerProvider).restoreLast().catchError((Object e) {
-      debugPrint('Could not reopen the last book: $e');
-    }),
+    () async {
+      final controller = container.read(playbackControllerProvider);
+      try {
+        await controller.restoreLast();
+      } catch (e) {
+        debugPrint('Could not reopen the last book: $e');
+      }
+      // After it, so that Siri's "resume" finds the last book loaded.
+      if (Platform.isIOS || Platform.isMacOS) {
+        await SiriBridge(controller: controller, repo: container.read(libraryRepositoryProvider)).start();
+      }
+    }().catchError((Object e) => debugPrint('Could not set up Siri: $e')),
   );
   // Sync, if this device syncs: starts with a sync. A folder from Files
   // has to be handed back by the system first.

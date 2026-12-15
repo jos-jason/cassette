@@ -543,6 +543,15 @@ class PlaybackController {
     await handler.play();
   }
 
+  bool get isPlaying => handler.playing;
+
+  /// Moves by [offset] from here ("skip 90 seconds"), in the loaded book.
+  Future<void> skipBy(Duration offset) async {
+    if (_book == null) return;
+    final to = handler.position + offset;
+    await handler.seek(to < Duration.zero ? Duration.zero : to);
+  }
+
   Future<void> skipForward() => handler.fastForward();
   Future<void> skipBackward() => handler.rewind();
   Future<void> seek(Duration position) => handler.seek(position);

@@ -15,6 +15,7 @@ import UniformTypeIdentifiers
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CassetteFiles") {
       CassetteFiles.register(messenger: registrar.messenger())
+      SiriBridge.register(messenger: registrar.messenger())
     }
   }
 }

@@ -52,6 +52,7 @@ abstract interface class BookPlayer {
   Stream<Object?> get changes;
   Duration get position;
   Future<Duration?> load(PlayableBook book, {Duration startAt});
+  /// Returns once playing has started, not when it ends.
   Future<void> play();
   Future<void> pause();
   Future<void> stop();
@@ -238,7 +239,10 @@ class CassetteAudioHandler extends BaseAudioHandler with SeekHandler implements 
   @override
   Future<void> play() async {
     final session = await AudioSession.instance;
-    if (await session.setActive(true)) await _player.play();
+    if (!await session.setActive(true)) return;
+    // Not awaited: the player's play() finishes only when playback next
+    // stops, and callers wait for it to have started.
+    unawaited(_player.play().catchError(_onPlaybackError));
   }
 
   @override
