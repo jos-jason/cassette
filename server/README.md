@@ -86,6 +86,34 @@ New migrations apply themselves on start. The app says so when the server
 is older or newer than it can work with, so update both around the same
 time.
 
+## Box art made by the server (optional)
+
+The app can make a box-art picture from a prompt. Without setting anything
+here, each device uses a Gemini key typed into it. If you set a maker
+here instead, the key (or the address and login of your own model) lives
+only on the server, and every device that syncs with it can make box art
+with no setup. In `.env`, pick one:
+
+- `CASSETTE_BOX_ART=gemini` and `CASSETTE_GEMINI_KEY=...`. Google bills
+  that key for each picture.
+- `CASSETTE_BOX_ART=openai` and `CASSETTE_IMAGE_URL=http://host:port`, for
+  a server with an OpenAI-style images API (LocalAI, Open WebUI and
+  others). It must be able to answer with `b64_json`.
+- `CASSETTE_BOX_ART=a1111` and `CASSETTE_IMAGE_URL=http://host:port`, for
+  AUTOMATIC1111 or Forge (`/sdapi/v1/txt2img`).
+
+For the last two, set `CASSETTE_IMAGE_TOKEN`, or `CASSETTE_IMAGE_USER` and
+`CASSETTE_IMAGE_PASSWORD`, if that server wants a login, and
+`CASSETTE_IMAGE_MODEL` if it needs a model name. The picture size defaults
+to `1408x256` (`CASSETTE_IMAGE_SIZE`); the app crops the middle to the
+box's 5.5 : 1 shape. Each account may make 4 pictures a minute
+(`CASSETTE_BOX_ART_PER_MINUTE`).
+
+Run `docker compose up -d --build` again after changing these. The
+service needs to reach the image maker from inside Docker, so use the
+machine's network address (not `localhost`) for a model running beside it.
+A picture can take a minute or more.
+
 ## Storing audio somewhere cheaper (optional)
 
 A VPS disk is costly for hundreds of GB. PocketBase can keep files on any

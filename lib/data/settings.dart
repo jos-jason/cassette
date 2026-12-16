@@ -123,6 +123,24 @@ class Settings {
 
   set serverAccount(Object? v) => v == null ? _prefs.remove(_serverAccountKey) : _prefs.setString(_serverAccountKey, jsonEncode(v));
 
+  /// How box art is made: `gemini`, `cassette` (the sync server) or
+  /// `custom` (the server below); null picks the first that works.
+  String? get imageProvider => _prefs.getString('image_provider');
+  set imageProvider(String? v) => v == null ? _prefs.remove('image_provider') : _prefs.setString('image_provider', v);
+
+  /// The user's own image server (JSON, no secrets), or null.
+  Object? get customImageServer {
+    final s = _prefs.getString('image_custom_server');
+    if (s == null) return null;
+    try {
+      return jsonDecode(s);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  set customImageServer(Object? v) => v == null ? _prefs.remove('image_custom_server') : _prefs.setString('image_custom_server', jsonEncode(v));
+
   /// What the other devices call this one ("from your iPhone"), or null
   /// for the kind of device it is.
   String? get deviceName => _prefs.getString(_deviceNameKey);

@@ -44,14 +44,15 @@ class _GenerateBoxArtScreenState extends ConsumerState<GenerateBoxArtScreen> {
   }
 
   Future<void> _generate() async {
-    final key = ref.read(geminiKeyProvider).value;
+    final maker = ref.read(activeImageMakerProvider).value;
     final text = prompt.text.trim();
     setState(() {
       working = true;
       error = null;
     });
     try {
-      final raw = await ref.read(geminiImageServiceProvider).generate(apiKey: key ?? '', prompt: text);
+      if (maker == null) throw ImageGenerationException(ImageFailure.noKey);
+      final raw = await maker.generator.generate(text);
       final cropped = await cropToAspect(raw);
       if (!mounted) return;
       setState(() {
@@ -71,9 +72,9 @@ class _GenerateBoxArtScreenState extends ConsumerState<GenerateBoxArtScreen> {
   @override
   Widget build(BuildContext context) {
     final c = CassettePalette.of(context);
-    final key = ref.watch(geminiKeyProvider);
-    final hasKey = (key.value ?? '').isNotEmpty;
-    final canGenerate = hasKey && !working && prompt.text.trim().isNotEmpty;
+    final maker = ref.watch(activeImageMakerProvider);
+    final ready = maker.value;
+    final canGenerate = ready != null && !working && prompt.text.trim().isNotEmpty;
     return Scaffold(
       backgroundColor: c.grouped,
       appBar: AppBar(
@@ -88,14 +89,14 @@ class _GenerateBoxArtScreenState extends ConsumerState<GenerateBoxArtScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          if (key.hasValue && !hasKey)
+          if (maker.hasValue && ready == null)
             GroupedSection(
-              footer: 'Pictures are made with your own Gemini key.',
-              children: [ActionRow(icon: CupertinoIcons.lock, label: 'Add a Gemini key…', onTap: () => openBoxArtSettings(context))],
+              footer: 'Pictures are made with your own Gemini key, your Cassette server, or an image server you run.',
+              children: [ActionRow(icon: CupertinoIcons.lock, label: 'Choose how to make box art…', onTap: () => openBoxArtSettings(context))],
             ),
           GroupedSection(
             header: 'Prompt',
-            footer: 'Describe the picture. Google makes a very wide image and Cassette crops the middle to fit the box.',
+            footer: '${ready == null ? '' : '${ready.description} '}Describe the picture. It is made very wide and Cassette crops the middle to fit the box.',
             children: [
               TextField(
                 controller: prompt,

@@ -39,17 +39,17 @@ class PbClient {
       base.replace(path: '${base.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
 
   Future<Map<String, dynamic>> json(String method, String path,
-      {Map<String, String>? query, Object? body}) async =>
-      (await jsonAny(method, path, query: query, body: body)) as Map<String, dynamic>;
+      {Map<String, String>? query, Object? body, Duration? timeout}) async =>
+      (await jsonAny(method, path, query: query, body: body, timeout: timeout)) as Map<String, dynamic>;
 
   /// Like [json], for an answer that may be a list (the batch API's is).
-  Future<Object?> jsonAny(String method, String path, {Map<String, String>? query, Object? body}) async {
+  Future<Object?> jsonAny(String method, String path, {Map<String, String>? query, Object? body, Duration? timeout}) async {
     final req = http.Request(method, uri(path, query));
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
-    return _decode(await _send(req));
+    return _decode(await _send(req, timeout: timeout));
   }
 
   Future<Map<String, dynamic>> multipart(String path,
@@ -73,10 +73,11 @@ class PbClient {
     userId = (r['record'] as Map)['id'] as String;
   }
 
-  Future<http.Response> _send(http.BaseRequest req) async {
+  Future<http.Response> _send(http.BaseRequest req, {Duration? timeout}) async {
+    final limit = timeout ?? requestTimeout;
     if (token == null && loadToken != null) token = await loadToken!();
     if (token case final t?) req.headers['Authorization'] = t;
-    return http.Response.fromStream(await _http.send(req).timeout(requestTimeout)).timeout(requestTimeout);
+    return http.Response.fromStream(await _http.send(req).timeout(limit)).timeout(limit);
   }
 
   Object? _decode(http.Response res) {

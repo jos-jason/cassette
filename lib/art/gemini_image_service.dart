@@ -5,27 +5,9 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Why a picture couldn't be made, in words fit for the screen.
-enum ImageFailure { noKey, badKey, quota, blocked, noImage, network, other }
+import 'image_generator.dart';
 
-class ImageGenerationException implements Exception {
-  ImageGenerationException(this.failure, [this.detail]);
-  final ImageFailure failure;
-  final String? detail;
-
-  String get message => switch (failure) {
-        ImageFailure.noKey => 'Add your Gemini key first.',
-        ImageFailure.badKey => 'Google didn\'t accept the key. Check it in the box art settings.',
-        ImageFailure.quota => 'Google says the key is out of quota, or is being used too fast. Try again later.',
-        ImageFailure.blocked => 'Google wouldn\'t make a picture from that prompt. Try different words.',
-        ImageFailure.noImage => 'Google replied without a picture. Try again.',
-        ImageFailure.network => 'Couldn\'t reach Google. Check the connection and try again.',
-        ImageFailure.other => detail == null ? 'Something went wrong making the picture.' : 'Something went wrong: $detail',
-      };
-
-  @override
-  String toString() => message;
-}
+export 'image_generator.dart' show ImageFailure, ImageGenerationException;
 
 /// Makes a picture from a prompt with Google's Gemini image model, using
 /// the user's own key. The widest shape the model offers is asked for; the
@@ -125,4 +107,14 @@ class GeminiImageService {
     }
     throw ImageGenerationException(ImageFailure.noImage);
   }
+}
+
+/// Gemini with the key kept on this device.
+class GeminiGenerator implements ImageGenerator {
+  GeminiGenerator(this.service, this.apiKey);
+  final GeminiImageService service;
+  final String apiKey;
+
+  @override
+  Future<Uint8List> generate(String prompt) => service.generate(apiKey: apiKey, prompt: prompt);
 }

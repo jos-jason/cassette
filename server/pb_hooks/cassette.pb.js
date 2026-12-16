@@ -6,7 +6,9 @@
 // Tells the app this is a Cassette server and which version of the
 // schema it has (bump it with each migration the app depends on).
 routerAdd("GET", "/api/cassette/info", (e) => {
-  return e.json(200, { app: "cassette", schema: 1 });
+  // boxArt: the server can make box art (see box_art.pb.js).
+  const maker = $os.getenv("CASSETTE_BOX_ART");
+  return e.json(200, { app: "cassette", schema: 1, boxArt: maker === "gemini" || maker === "openai" || maker === "a1111" });
 });
 
 // Uploads that were started and never finished keep their pieces for
