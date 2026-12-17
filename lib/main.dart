@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'data/file_store.dart';
 import 'data/settings.dart';
+import 'diagnostics/app_log.dart';
 import 'library/legacy/legacy_library.dart';
 import 'library/legacy/legacy_migration.dart';
 import 'platform/mac_menu.dart';
@@ -35,7 +36,9 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Could not read the old library: $e');
   }
-  final store = FileStore(await getApplicationSupportDirectory());
+  final support = await getApplicationSupportDirectory();
+  await AppLog.install(support);
+  final store = FileStore(support);
   await store.libraryDir.create(recursive: true);
   // Copied audiobooks can be gigabytes: keep them out of iCloud backups.
   unawaited(

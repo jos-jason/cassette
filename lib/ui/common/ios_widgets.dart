@@ -298,7 +298,8 @@ class SheetHeader extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          SizedBox(width: 92, child: leading),
+          // Wide enough for "Cancel".
+          SizedBox(width: 108, child: leading),
           Expanded(
             child: Text(
               title,
@@ -307,7 +308,7 @@ class SheetHeader extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          SizedBox(width: 92, child: trailing),
+          SizedBox(width: 108, child: trailing),
         ],
       ),
     ),

@@ -125,6 +125,10 @@ class Settings {
 
   /// How box art is made: `gemini`, `cassette` (the sync server) or
   /// `custom` (the server below); null picks the first that works.
+  /// Whether to ask GitHub for a newer version at launch.
+  bool get checkForUpdates => _prefs.getBool('check_for_updates') ?? true;
+  set checkForUpdates(bool value) => _prefs.setBool('check_for_updates', value);
+
   String? get imageProvider => _prefs.getString('image_provider');
   set imageProvider(String? v) => v == null ? _prefs.remove('image_provider') : _prefs.setString('image_provider', v);
 

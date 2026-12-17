@@ -7,6 +7,7 @@ import 'collections/collections_screen.dart';
 import 'common/cassette_icons.dart';
 import 'common/tab_bar.dart';
 import 'library/import_drop.dart';
+import 'settings/help_screen.dart';
 import 'library/import_flow.dart';
 import 'library/library_screen.dart';
 import 'player/mini_player_bar.dart';
@@ -65,7 +66,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ImportDropTarget(
+  Widget build(BuildContext context) {
+    // Said once, when the answer comes in after launch.
+    ref.listen(updateProvider, (_, next) {
+      final update = next.value;
+      if (update == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Cassette ${update.version} is available.'),
+        action: SnackBarAction(label: 'Details', onPressed: () => openHelp(context)),
+      ));
+    });
+    return _screen(context);
+  }
+
+  Widget _screen(BuildContext context) => ImportDropTarget(
     // Files dropped anywhere on the window are added to the library.
     onDrop: (paths) => importPaths(context, ref, paths),
     child: MediaQuery.sizeOf(context).width >= wideLayoutMinWidth ? _wide(context) : _narrow(),
