@@ -10,6 +10,7 @@ import 'data/file_store.dart';
 import 'data/settings.dart';
 import 'library/legacy/legacy_library.dart';
 import 'library/legacy/legacy_migration.dart';
+import 'platform/mac_menu.dart';
 import 'platform/native_files.dart';
 import 'platform/siri.dart';
 import 'playback/audio_handler.dart';
@@ -85,11 +86,15 @@ Future<void> main() async {
 class CassetteApp extends ConsumerWidget {
   const CassetteApp({super.key});
 
+  /// For the Mac menu bar, which sits above the navigator.
+  static final _navigator = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appearance = ref.watch(appearanceProvider);
     return MaterialApp(
       title: 'Cassette',
+      navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
       theme: CassetteTheme.light(),
       darkTheme: CassetteTheme.dark(),
@@ -100,7 +105,7 @@ class CassetteApp extends ConsumerWidget {
       },
       builder: (context, child) {
         final controller = ref.watch(playbackControllerProvider);
-        return PlaybackShortcuts(
+        final app = PlaybackShortcuts(
           isActive: () => controller.currentBook != null,
           togglePlay: controller.togglePlay,
           skipBackward: controller.skipBackward,
@@ -109,6 +114,7 @@ class CassetteApp extends ConsumerWidget {
           nextChapter: controller.nextChapter,
           child: child!,
         );
+        return Platform.isMacOS ? MacMenuBar(navigatorKey: _navigator, child: app) : app;
       },
       home: const bool.fromEnvironment('CASSETTE_SPIKE_AUTORUN')
           ? const CassetteSpikeScreen()

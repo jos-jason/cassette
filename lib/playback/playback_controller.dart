@@ -88,6 +88,10 @@ class PlaybackController {
   final sleepAt = ValueNotifier<DateTime?>(null);
   Timer? _sleepTimer;
 
+  /// The length the running sleep timer was set to; null when it's off.
+  Duration? get sleepLength => _sleepLength;
+  Duration? _sleepLength;
+
   /// A newer place for the loaded book, from listening somewhere else
   /// (another device, through sync or the book's Audiobookshelf server);
   /// the player offers to jump there. Null when there's none.
@@ -522,8 +526,10 @@ class PlaybackController {
   /// Pauses playback after [duration], as the Swift app's sleep timer.
   void startSleepTimer(Duration duration) {
     cancelSleepTimer();
+    _sleepLength = duration;
     sleepAt.value = _now().add(duration);
     _sleepTimer = Timer(duration, () async {
+      _sleepLength = null;
       sleepAt.value = null;
       _sleepTimer = null;
       if (handler.playing) await handler.pause();
@@ -533,6 +539,7 @@ class PlaybackController {
   void cancelSleepTimer() {
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    _sleepLength = null;
     sleepAt.value = null;
   }
 
