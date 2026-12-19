@@ -226,6 +226,6 @@ void main() {
 
   test('plain words for what went wrong', () {
     expect(describeSyncError(const SyncFolderMissing('/x')), contains("Can't find the sync folder at /x"));
-    expect(describeSyncError(TimeoutException('t')), 'The sync server took too long to answer.');
+    expect(describeSyncError(TimeoutException('t')), 'The sync server took too long to answer. If it is at home, is your VPN (such as Tailscale) switched on?');
   });
 }

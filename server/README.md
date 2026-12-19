@@ -129,6 +129,35 @@ If your connection can't take incoming connections, use a tunnel
 service on port 8090, and leave the `caddy` service out. Note that a
 tunnel may limit request size: each piece of audio is 8 MB.
 
+### Synology NAS with Tailscale (one working setup)
+
+This is how it runs on a Synology NAS that already hosts a PocketBase for
+other apps:
+
+- **HTTPS comes from Tailscale Serve**, not Caddy. The address is
+  `https://<nas-name>.<tailnet>.ts.net:8443` (yours differs). Only devices
+  on your tailnet reach it, so Tailscale must be switched on, on phones
+  too. The 8 MB audio pieces pass through fine.
+- **Migrations and hooks are mounted** from the project folder
+  (`pb_migrations/`, `pb_hooks/`) rather than copied into the image, and
+  PocketBase starts with `--hooksDir=/pb/pb_hooks`.
+- **If the data folder already belongs to root**, run PocketBase as root
+  too. Switching to the image's `pb` user (uid 1000) would make the
+  database read-only.
+- **It shares the `users` collection** with the other apps, so one account
+  works in all of them. The sign-in migration lengthens sign-ins on that
+  collection to 60 days for every app; remove
+  `pb_migrations/1763100000_sign_in.js` if you don't want that.
+- **Copied migration files must stay identical** to this repository's.
+  After an upgrade, check that the file really was replaced (compare sizes
+  or checksums); a skipped overwrite leaves the server on the old version.
+- **Backups include all uploaded audio.** Nightly backups of a large
+  library can fill the volume, so check the free space before uploading
+  many books.
+- To check that it works from outside, open
+  `https://<nas-name>.<tailnet>.ts.net:8443/api/cassette/info`. It should
+  answer `{"app":"cassette","schema":1,...}`.
+
 ## What has been tested
 
 The migrations, hooks, sync, uploads, live updates and the cleanup have

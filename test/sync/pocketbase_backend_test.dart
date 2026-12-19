@@ -198,7 +198,7 @@ void main() {
     await expectLater(signedOut.push([change('g', 1)]), throwsA(isA<PbException>()));
     expect(describeSyncError(PbException(401, '{}')), contains('Sign in again'));
     expect(describeSyncError(PbException(503, '{}')), contains('had a problem'));
-    expect(describeSyncError(http.ClientException('x')), "Can't reach the sync server.");
+    expect(describeSyncError(http.ClientException('x')), "Can't reach the sync server. Is it running, and is your VPN (such as Tailscale) switched on?");
   });
 
   test('knowing whether it\'s a Cassette server, and whether it\'s the right one', () async {

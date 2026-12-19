@@ -294,7 +294,7 @@ String describeSyncError(Object e) => switch (e) {
   ServerProblem(:final message) => message,
   PbException(:final status) when status == 401 || status == 403 => 'The sync server didn\'t accept your sign-in. Sign in again.',
   PbException(:final status) when status >= 500 => 'The sync server had a problem. It will try again.',
-  SocketException() || HttpException() || ClientException() => "Can't reach the sync server.",
-  TimeoutException() => 'The sync server took too long to answer.',
+  SocketException() || HttpException() || ClientException() => "Can't reach the sync server. Is it running, and is your VPN (such as Tailscale) switched on?",
+  TimeoutException() => 'The sync server took too long to answer. If it is at home, is your VPN (such as Tailscale) switched on?',
   _ => 'Sync stopped with an error: $e',
 };
