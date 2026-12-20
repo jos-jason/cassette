@@ -43,9 +43,15 @@ class NativeFiles {
   /// Whether [pickExports] is the way to choose exports here (iOS).
   bool get picksExports => Platform.isIOS;
 
-  /// iOS: lets the user choose Cassette exports, including the Swift
+  /// Whether [pickExports] is the way to choose exports on this Mac: one
+  /// panel for files and folders, handing back the originals, which the
+  /// general file picker can't do for `.casset` folder packages.
+  bool get picksExportsInPlace => Platform.isMacOS;
+
+  /// iOS and macOS: lets the user choose Cassette exports, including the Swift
   /// app's `.casset` folder packages. Returns paths of copies in the
-  /// app's temporary folder (empty if cancelled); delete them after.
+  /// app's temporary folder (empty if cancelled); delete them after. On
+  /// macOS, the chosen originals (never delete those).
   Future<List<String>> pickExports() async =>
       (await _channel.invokeListMethod<String>('pickExports')) ?? const [];
 

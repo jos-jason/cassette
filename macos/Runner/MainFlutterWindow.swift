@@ -63,6 +63,24 @@ enum CassetteFiles {
         } catch {
           result(FlutterError(code: "resolve", message: error.localizedDescription, details: nil))
         }
+      case "pickExports":
+        // One panel for files and folders: with both allowed, a `.casset`
+        // folder package (which Finder treats as a single item) can be
+        // chosen, and so can a `.cassette` or `.zip` file. The originals
+        // are returned, not copies; the sandbox lets the app read them
+        // until it quits.
+        DispatchQueue.main.async {
+          let panel = NSOpenPanel()
+          panel.title = "Choose a Cassette export"
+          panel.message = "Choose a .cassette or .zip file, or a .casset folder from the old app."
+          panel.canChooseFiles = true
+          panel.canChooseDirectories = true
+          panel.allowsMultipleSelection = true
+          panel.treatsFilePackagesAsDirectories = false
+          panel.begin { response in
+            result(response == .OK ? panel.urls.map { $0.path } : [String]())
+          }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

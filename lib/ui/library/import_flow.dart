@@ -138,20 +138,43 @@ Future<void> importPaths(BuildContext context, WidgetRef ref, List<String> paths
 /// - iOS: a picker of Cassette's own, since the Swift app's `.casset` is a
 ///   folder package that the general file picker can't choose.
 /// - Android: any file; its picker only filters by known MIME types.
-/// - Desktop: a Swift `.casset` folder can also be added with "Add a
-///   folder…" or dropped on the window.
+/// - Mac: a native panel that allows files and folders, so a `.casset`
+///   package can be chosen (the general picker can't).
+/// - Windows and Linux: a `.casset` is a plain folder, so first ask
+///   whether the export is a file or a folder.
 Future<void> pickExportToImport(BuildContext context, WidgetRef ref) async {
   const native = NativeFiles();
   final List<String> paths;
-  if (native.picksExports) {
+  if (native.picksExports || native.picksExportsInPlace) {
     paths = await native.pickExports();
-  } else {
-    final picked = await FilePicker.pickFiles(
-      dialogTitle: 'Choose a Cassette export',
-      type: Platform.isAndroid ? FileType.any : FileType.custom,
-      allowedExtensions: Platform.isAndroid ? null : const [CassetExporter.extension, 'casset', 'zip'],
-    );
+  } else if (Platform.isAndroid) {
+    final picked = await FilePicker.pickFiles(dialogTitle: 'Choose a Cassette export', type: FileType.any);
     paths = [for (final f in picked) ?f.path];
+  } else {
+    final kind = await showDialog<_ExportKind>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import a Cassette export'),
+        content: const Text('Is the export a file (.cassette or .zip), or a folder (.casset, from the old Swift app)?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, _ExportKind.folder), child: const Text('A folder…')),
+          FilledButton(onPressed: () => Navigator.pop(context, _ExportKind.file), child: const Text('A file…')),
+        ],
+      ),
+    );
+    if (kind == null || !context.mounted) return;
+    if (kind == _ExportKind.folder) {
+      final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Choose a .casset folder');
+      paths = [?dir];
+    } else {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: 'Choose a Cassette export',
+        type: FileType.custom,
+        allowedExtensions: const [CassetExporter.extension, 'casset', 'zip'],
+      );
+      paths = [for (final f in picked) ?f.path];
+    }
   }
   if (paths.isEmpty || !context.mounted) return;
   try {
@@ -167,6 +190,8 @@ Future<void> pickExportToImport(BuildContext context, WidgetRef ref) async {
     }
   }
 }
+
+enum _ExportKind { file, folder }
 
 /// Adds the books in `.casset` exports: no questions, since the export
 /// already says what each book is.
