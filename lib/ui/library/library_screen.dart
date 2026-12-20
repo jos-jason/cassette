@@ -15,6 +15,8 @@ import '../theme.dart';
 import 'book_tile.dart';
 import 'export_selection.dart';
 import 'cassette_spine.dart';
+import '../../sync/sync_providers.dart';
+import 'download_all.dart';
 import 'import_flow.dart';
 import 'relink_flow.dart';
 import 'server_shelf.dart';
@@ -50,10 +52,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final source = ref.watch(librarySourceProvider);
     final spines = !ref.watch(libraryLookProvider).simple;
     final query = _query.text.trim().toLowerCase();
+    final onlyDownloaded = ref.watch(onlyDownloadedProvider);
+    final missing = ref.watch(missingBooksProvider).value ?? const <String>{};
     Widget list(List<Book> all) {
+      // The filter is about audio on this device, so it applies to the
+      // library on this device, not to an Audiobookshelf shelf.
+      final filtering = onlyDownloaded && source == null;
+      final here = filtering ? [for (final b in all) if (!missing.contains(b.id)) b] : all;
+      if (filtering && here.isEmpty && query.isEmpty) {
+        return EmptyState(
+          icon: const Icon(CupertinoIcons.arrow_down_circle, size: 48),
+          title: 'No downloaded books',
+          caption: 'None of your books has its audio on this device yet.',
+          action: TextButton(onPressed: () => ref.read(onlyDownloadedProvider.notifier).set(false), child: const Text('Show all books')),
+        );
+      }
       final shown = query.isEmpty
-          ? all
-          : [for (final b in all) if (b.title.toLowerCase().contains(query) || b.author.toLowerCase().contains(query)) b];
+          ? here
+          : [for (final b in here) if (b.title.toLowerCase().contains(query) || b.author.toLowerCase().contains(query)) b];
       if (shown.isEmpty && query.isNotEmpty) {
         return const EmptyState(icon: Icon(CupertinoIcons.search, size: 48), title: 'No matches', caption: 'Nothing in the library has that in its title or author.');
       }
@@ -90,15 +106,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           SizedBox(
             width: 44,
             height: 38,
-            child: PopupMenuButton<BookSortOption>(
-              tooltip: 'Sort',
+            child: PopupMenuButton<Object>(
+              tooltip: 'Sort and filter',
               padding: EdgeInsets.zero,
-              icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 20),
+              icon: Icon(onlyDownloaded && source == null ? CupertinoIcons.arrow_down_circle_fill : CupertinoIcons.arrow_up_arrow_down, size: 20),
               position: PopupMenuPosition.under,
-              onSelected: ref.read(sortOptionProvider.notifier).set,
+              onSelected: (value) {
+                if (value is BookSortOption) {
+                  ref.read(sortOptionProvider.notifier).set(value);
+                } else {
+                  ref.read(onlyDownloadedProvider.notifier).set(!onlyDownloaded);
+                }
+              },
               itemBuilder: (_) => [
                 for (final option in BookSortOption.values)
-                  PopupMenuItem(
+                  PopupMenuItem<Object>(
                     value: option,
                     child: Row(children: [
                       Expanded(child: Text(option.displayName)),
@@ -106,6 +128,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       Icon(CupertinoIcons.checkmark_alt, size: 18, color: option == sort ? null : Colors.transparent),
                     ]),
                   ),
+                if (source == null) ...[
+                  const PopupMenuDivider(),
+                  PopupMenuItem<Object>(
+                    value: 'only-downloaded',
+                    child: Row(children: [
+                      const Expanded(child: Text('Only downloaded books')),
+                      const SizedBox(width: 16),
+                      Icon(CupertinoIcons.checkmark_alt, size: 18, color: onlyDownloaded ? null : Colors.transparent),
+                    ]),
+                  ),
+                ],
               ],
             ),
           ),
@@ -208,6 +241,12 @@ class _AddButton extends ConsumerWidget {
               leadingIcon: const Icon(CupertinoIcons.link),
               onPressed: () => findMissingAudio(context, ref),
               child: const Text('Find missing audio…'),
+            ),
+          if (ref.read(fileSyncProvider) != null && (ref.read(missingBooksProvider).value?.isNotEmpty ?? false))
+            MenuItemButton(
+              leadingIcon: const Icon(CupertinoIcons.arrow_down_circle),
+              onPressed: () => downloadAllBooks(context, ref),
+              child: const Text('Download all books…'),
             ),
         ],
         if (!filled) ...[const Divider(), ...sourceMenuItems(context, ref)],

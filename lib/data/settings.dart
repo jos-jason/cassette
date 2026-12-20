@@ -173,6 +173,11 @@ class Settings {
   static const _uploadsPausedKey = 'uploads_paused';
   static const _awayKey = 'away_too_long';
   static const _syncFolderKey = 'sync_folder';
+  /// The library shows only books whose audio is on this device.
+  bool get onlyDownloaded => _prefs.getBool(_onlyDownloadedKey) ?? false;
+  set onlyDownloaded(bool v) => _prefs.setBool(_onlyDownloadedKey, v);
+
+  static const _onlyDownloadedKey = 'only_downloaded';
   static const _syncFolderBookmarkKey = 'sync_folder_bookmark';
   static const _syncFolderNameKey = 'sync_folder_name';
   static const _serverAccountKey = 'sync_server';

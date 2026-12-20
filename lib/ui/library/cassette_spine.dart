@@ -115,8 +115,8 @@ class CassetteSpine extends ConsumerWidget {
               child: inner,
             ),
           ),
-          // Over the dimming, so it stays readable.
-          if (missing) const Positioned(top: _inset + 3, left: _inset + 3, child: _NoAudioMark()),
+          // Over the dimming: a big see-through cloud with a down arrow.
+          if (missing) const Positioned.fill(child: Padding(padding: EdgeInsets.all(_inset), child: NotDownloadedCloud())),
           if (book.isFromServer) Positioned(top: _inset + 3, left: _inset + 3, child: _ServerMark(book: book)),
         ]),
       ),
@@ -256,24 +256,19 @@ class SpineDepthLines extends CustomPainter {
   bool shouldRepaint(SpineDepthLines old) => old.color != color;
 }
 
-/// On a spine whose book has no audio here.
-class _NoAudioMark extends StatelessWidget {
-  const _NoAudioMark();
+/// Over a cover whose audio is in the cloud but not on this device: a big,
+/// see-through cloud with a down arrow, so it reads as "tap to download".
+class NotDownloadedCloud extends StatelessWidget {
+  const NotDownloadedCloud({super.key, this.size});
+
+  /// Fixed size, or null to fill the space it's given.
+  final double? size;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(4)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.link_off, size: 11, color: theme.colorScheme.onErrorContainer),
-          const SizedBox(width: 3),
-          Text('No audio', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: theme.colorScheme.onErrorContainer)),
-        ]),
-      ),
-    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final icon = Icon(Icons.cloud_download_outlined, size: size, color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.55));
+    return ExcludeSemantics(child: size == null ? FittedBox(fit: BoxFit.contain, child: Padding(padding: const EdgeInsets.all(6), child: icon)) : Center(child: icon));
   }
 }
 

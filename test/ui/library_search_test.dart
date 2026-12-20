@@ -13,6 +13,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSearchTextField;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,7 +28,7 @@ void main() {
   late Directory tmp;
   late Settings settings;
 
-  Future<void> start(WidgetTester tester, Widget home) async {
+  Future<void> start(WidgetTester tester, Widget home, {List<Override> overrides = const []}) async {
     SharedPreferences.setMockInitialValues({'useSimpleLibrary': true});
     settings = await Settings.load();
     db = CassetteDatabase(NativeDatabase.memory());
@@ -47,6 +48,7 @@ void main() {
         settingsProvider.overrideWithValue(settings),
         libraryRepositoryProvider.overrideWithValue(repo),
         fileStoreProvider.overrideWithValue(FileStore(tmp)),
+        ...overrides,
       ],
       child: MaterialApp(home: home),
     ));
@@ -86,6 +88,27 @@ void main() {
     expect(find.byType(CupertinoSearchTextField), findsNothing);
     expect(find.text('Emma'), findsOneWidget);
     expect(find.text('Dune'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('"Only downloaded books" hides books whose audio is not on this device, and can be turned off', (tester) async {
+    await start(tester, const LibraryScreen(), overrides: [missingBooksProvider.overrideWith((ref) async => {'b'})]);
+    expect(find.text('Emma'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Sort and filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Only downloaded books'));
+    await tester.pumpAndSettle();
+    expect(find.text('Emma'), findsNothing, reason: 'its audio is missing here');
+    expect(find.text('Dune'), findsOneWidget);
+    expect(settings.onlyDownloaded, isTrue, reason: 'remembered');
+
+    await tester.tap(find.byTooltip('Sort and filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Only downloaded books'));
+    await tester.pumpAndSettle();
+    expect(find.text('Emma'), findsOneWidget);
+    expect(settings.onlyDownloaded, isFalse);
     await finish(tester);
   });
 

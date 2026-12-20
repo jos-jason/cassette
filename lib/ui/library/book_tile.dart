@@ -17,6 +17,7 @@ import '../player/player_screen.dart';
 import 'book_edit_screen.dart';
 import 'format.dart';
 import 'import_flow.dart';
+import 'cassette_spine.dart' show NotDownloadedCloud;
 import 'relink_flow.dart';
 import '../servers/server_errors.dart';
 import 'server_shelf.dart';
@@ -66,14 +67,16 @@ class BookTile extends ConsumerWidget {
           : removeBook(ref, book.id),
       child: ListTile(
         contentPadding: const EdgeInsets.only(left: 20, right: 8, top: 2, bottom: 2),
-        leading: Opacity(opacity: missing ? 0.4 : 1, child: art()),
+        leading: missing
+            ? SizedBox(width: 56, height: 56, child: Stack(alignment: Alignment.center, children: [Opacity(opacity: 0.4, child: art()), const NotDownloadedCloud(size: 28)]))
+            : art(),
         titleTextStyle: theme.textTheme.titleMedium,
         title: Text(book.title,
             maxLines: 2, overflow: TextOverflow.ellipsis, style: missing ? TextStyle(color: c.secondary) : null),
         subtitle: ValueListenableBuilder(
           valueListenable: ref.watch(absDownloadsProvider).progress,
           builder: (context, downloads, _) => Text([
-            if (missing) 'No audio',
+            if (missing) 'Not downloaded',
             if (book.isFromServer) ...[
               ref.watch(absServersProvider).where((s) => s.id == book.serverId).firstOrNull?.displayName ?? 'Server',
               ?downloadLabel(book, downloads[book.id]),

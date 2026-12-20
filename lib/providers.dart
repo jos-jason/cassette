@@ -260,6 +260,19 @@ class SortOptionNotifier extends Notifier<BookSortOption> {
 final sortOptionProvider =
     NotifierProvider<SortOptionNotifier, BookSortOption>(SortOptionNotifier.new);
 
+class OnlyDownloadedNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(settingsProvider).onlyDownloaded;
+
+  void set(bool value) {
+    ref.read(settingsProvider).onlyDownloaded = value;
+    state = value;
+  }
+}
+
+/// Whether the library hides books whose audio isn't on this device.
+final onlyDownloadedProvider = NotifierProvider<OnlyDownloadedNotifier, bool>(OnlyDownloadedNotifier.new);
+
 class AppearanceNotifier extends Notifier<AppAppearance> {
   @override
   AppAppearance build() => ref.watch(settingsProvider).appearance;
