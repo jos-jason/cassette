@@ -60,7 +60,7 @@ flutter run -d macos          # or ios, android, windows, linux
 contains an apostrophe. It runs the tests from a mirrored copy in that case.
 Builds and `flutter run` are unaffected.
 
-Linux needs `libmpv-dev` and GTK 3 (`ninja-build libgtk-3-dev libmpv-dev`).
+Linux needs `libmpv-dev` and GTK 3 (`ninja-build libgtk-3-dev libmpv-dev libsecret-1-dev`).
 
 ## Layout
 
