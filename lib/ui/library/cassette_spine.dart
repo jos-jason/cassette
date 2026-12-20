@@ -8,6 +8,7 @@ import '../../domain/models.dart';
 import '../../playback/playback_controller.dart';
 import '../../providers.dart';
 import '../../sources/abs/abs_client.dart';
+import '../../sync/sync_providers.dart';
 import '../../sources/abs/abs_providers.dart';
 import '../cassette/cover_colors.dart';
 import '../player/player_screen.dart';
@@ -116,7 +117,7 @@ class CassetteSpine extends ConsumerWidget {
             ),
           ),
           // Over the dimming: a big see-through cloud with a down arrow.
-          if (missing) const Positioned.fill(child: Padding(padding: EdgeInsets.all(_inset), child: NotDownloadedCloud())),
+          if (missing) Positioned.fill(child: Padding(padding: const EdgeInsets.all(_inset), child: NotDownloadedCloud(bookId: book.id))),
           if (book.isFromServer) Positioned(top: _inset + 3, left: _inset + 3, child: _ServerMark(book: book)),
         ]),
       ),
@@ -258,17 +259,42 @@ class SpineDepthLines extends CustomPainter {
 
 /// Over a cover whose audio is in the cloud but not on this device: a big,
 /// see-through cloud with a down arrow, so it reads as "tap to download".
-class NotDownloadedCloud extends StatelessWidget {
-  const NotDownloadedCloud({super.key, this.size});
+/// Once a download has started it turns into a spinning ring (filling as the
+/// download goes) around the arrow, until the audio is here.
+class NotDownloadedCloud extends ConsumerWidget {
+  const NotDownloadedCloud({super.key, required this.bookId, this.size});
+  final String bookId;
 
   /// Fixed size, or null to fill the space it's given.
   final double? size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final icon = Icon(Icons.cloud_download_outlined, size: size, color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.55));
-    return ExcludeSemantics(child: size == null ? FittedBox(fit: BoxFit.contain, child: Padding(padding: const EdgeInsets.all(6), child: icon)) : Center(child: icon));
+    final color = (dark ? Colors.white : Colors.black).withValues(alpha: 0.55);
+    final files = ref.watch(fileSyncProvider);
+    Widget mark(Widget Function(double? size) build) =>
+        ExcludeSemantics(child: size == null ? FittedBox(fit: BoxFit.contain, child: Padding(padding: const EdgeInsets.all(6), child: build(64))) : Center(child: build(size)));
+    if (files == null) return mark((s) => Icon(Icons.cloud_download_outlined, size: s, color: color));
+    return ValueListenableBuilder(
+      valueListenable: files.progress,
+      builder: (context, downloads, _) {
+        final p = downloads[bookId];
+        if (p == null || p.failed) return mark((s) => Icon(Icons.cloud_download_outlined, size: s, color: color));
+        // total is 0 until the sizes are known: spin without a fraction.
+        final fraction = (p.fraction ?? 0) > 0 ? p.fraction : null;
+        return mark((s) => SizedBox.square(
+              dimension: s,
+              child: Stack(alignment: Alignment.center, children: [
+                Padding(
+                  padding: EdgeInsets.all(s! * 0.05),
+                  child: CircularProgressIndicator(value: fraction, strokeWidth: s * 0.06, color: color, backgroundColor: color.withValues(alpha: 0.2)),
+                ),
+                Icon(Icons.arrow_downward, size: s * 0.45, color: color),
+              ]),
+            ));
+      },
+    );
   }
 }
 

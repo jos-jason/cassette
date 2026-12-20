@@ -68,7 +68,7 @@ class BookTile extends ConsumerWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.only(left: 20, right: 8, top: 2, bottom: 2),
         leading: missing
-            ? SizedBox(width: 56, height: 56, child: Stack(alignment: Alignment.center, children: [Opacity(opacity: 0.4, child: art()), const NotDownloadedCloud(size: 28)]))
+            ? SizedBox(width: 56, height: 56, child: Stack(alignment: Alignment.center, children: [Opacity(opacity: 0.4, child: art()), NotDownloadedCloud(bookId: book.id, size: 28)]))
             : art(),
         titleTextStyle: theme.textTheme.titleMedium,
         title: Text(book.title,

@@ -90,6 +90,7 @@ Future<void> downloadAllBooks(BuildContext context, WidgetRef ref) async {
       if (stopped) break;
       if (result == null) {
         done++;
+        ref.invalidate(missingBooksProvider); // its cloud goes as soon as it's here
       } else if (result.startsWith('You\'re on mobile data')) {
         problem = result;
         break;
