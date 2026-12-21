@@ -1,6 +1,7 @@
 package Babymechanical.cassette
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -27,6 +28,10 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cassette/files").setMethodCallHandler { call, result ->
             when (call.method) {
+                "setAppIcon" -> {
+                    setAppIcon(call.argument<String>("name")!!)
+                    result.success(null)
+                }
                 "requestMediaAccess" -> requestMediaAccess(result)
                 "pickSyncFolder" -> pickSyncFolder(result)
                 "safRelease" -> { saf.release(call.argument<String>("uri")!!); result.success(null) }
@@ -34,6 +39,21 @@ class MainActivity : AudioServiceActivity() {
                     runSaf(call, result)
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    /// Swaps which launcher alias (AndroidManifest.xml) is on. The new one
+    /// goes on first, so the app is never without a launcher entry.
+    private fun setAppIcon(name: String) {
+        val names = listOf("Original", "Watercolor", "Round")
+        val chosen = names.firstOrNull { it.equals(name, ignoreCase = true) } ?: "Original"
+        for (n in listOf(chosen) + (names - chosen)) {
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, "${MainActivity::class.java.`package`!!.name}.Icon$n"),
+                if (n == chosen) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
         }
     }
 

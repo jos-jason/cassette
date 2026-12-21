@@ -63,6 +63,11 @@ enum CassetteFiles {
         } catch {
           result(FlutterError(code: "resolve", message: error.localizedDescription, details: nil))
         }
+      case "setAppIcon":
+        // The Dock only, while running; Finder keeps the built-in icon.
+        let png = (call.arguments as? [String: Any])?["png"] as? FlutterStandardTypedData
+        NSApplication.shared.applicationIconImage = png.flatMap { NSImage(data: $0.data) }
+        result(nil)
       case "pickExports":
         // One panel for files and folders: with both allowed, a `.casset`
         // folder package (which Finder treats as a single item) can be

@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/settings.dart' show AppAppearance;
+import '../../platform/app_icon.dart';
 import '../../providers.dart';
 import '../cassette/cassette_view.dart';
 import '../common/ios_widgets.dart';
@@ -28,6 +32,17 @@ class _PlayerSettings extends ConsumerStatefulWidget {
 
 class _PlayerSettingsState extends ConsumerState<_PlayerSettings> {
   var sleepMinutes = 30;
+
+  Future<void> _setIcon(AppIconChoice choice) async {
+    final settings = ref.read(settingsProvider);
+    try {
+      await applyAppIcon(choice);
+      settings.appIcon = choice.name;
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn\'t change the icon. ${e.message ?? ''}')));
+    }
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -134,10 +149,64 @@ class _PlayerSettingsState extends ConsumerState<_PlayerSettings> {
                   ),
                 ],
               ),
+              if (AppIconChoice.available.isNotEmpty)
+                GroupedSection(
+                  header: 'App Icon',
+                  footer: Platform.isMacOS
+                      ? 'Shows in the Dock while Cassette is open.'
+                      : Platform.isAndroid
+                          ? 'Your home screen may take a moment, or need the icon added again.'
+                          : null,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                        for (final choice in AppIconChoice.available)
+                          _IconChoice(
+                            choice: choice,
+                            selected: settings.appIcon == choice.name,
+                            onTap: () => _setIcon(choice),
+                          ),
+                      ]),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
       ]),
+    );
+  }
+}
+
+class _IconChoice extends StatelessWidget {
+  const _IconChoice({required this.choice, required this.selected, required this.onTap});
+  final AppIconChoice choice;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Image.asset(choice.asset, width: 60, height: 60),
+            const SizedBox(height: 6),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (selected) Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
+              if (selected) const SizedBox(width: 3),
+              Text(choice.label, style: theme.textTheme.bodySmall),
+            ]),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -48,6 +48,13 @@ class NativeFiles {
   /// general file picker can't do for `.casset` folder packages.
   bool get picksExportsInPlace => Platform.isMacOS;
 
+  /// Switches the app's icon to [name] (`AppIconChoice.name`). The Mac takes
+  /// the picture itself, [png], or null for its built-in one.
+  Future<void> setAppIcon(String name, {Uint8List? png}) async {
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;
+    await _channel.invokeMethod<void>('setAppIcon', {'name': name, 'png': png});
+  }
+
   /// iOS and macOS: lets the user choose Cassette exports, including the Swift
   /// app's `.casset` folder packages. Returns paths of copies in the
   /// app's temporary folder (empty if cancelled); delete them after. On

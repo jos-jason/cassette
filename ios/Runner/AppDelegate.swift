@@ -42,6 +42,14 @@ enum CassetteFiles {
         } catch {
           result(FlutterError(code: "exclude", message: error.localizedDescription, details: nil))
         }
+      case "setAppIcon":
+        let name = (call.arguments as? [String: Any])?["name"] as? String
+        // nil is the primary icon.
+        let icon = name == "watercolor" ? "AppIconWatercolor" : nil
+        guard UIApplication.shared.alternateIconName != icon else { return result(nil) }
+        UIApplication.shared.setAlternateIconName(icon) { error in
+          result(error.map { FlutterError(code: "icon", message: $0.localizedDescription, details: nil) })
+        }
       case "pickExports":
         ExportPicker.present(result: result)
       case "pickSyncFolder":

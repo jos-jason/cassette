@@ -32,6 +32,10 @@ class Settings {
   BookSortOption get sortOption => BookSortOption.fromStorageName(_prefs.getString(_sortKey));
   set sortOption(BookSortOption v) => _prefs.setString(_sortKey, v.storageName);
 
+  /// The chosen app icon's name (`AppIconChoice`).
+  String get appIcon => _prefs.getString(_appIconKey) ?? 'original';
+  set appIcon(String v) => _prefs.setString(_appIconKey, v);
+
   AppAppearance get appearance =>
       AppAppearance.values.asNameMap()[_prefs.getString(_appearanceKey)] ?? AppAppearance.dark;
   set appearance(AppAppearance v) => _prefs.setString(_appearanceKey, v.name);
@@ -189,6 +193,7 @@ class Settings {
   static const _legacySettingsKey = 'legacy_settings_copied';
   static const _legacyAttemptsKey = 'legacy_attempts';
   static const _sortKey = 'casset_sort_preference';
+  static const _appIconKey = 'app_icon';
   static const _appearanceKey = 'appAppearance';
   static const _skipKey = 'skipDuration';
   static const _speedKey = 'playbackSpeed';

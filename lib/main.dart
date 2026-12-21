@@ -17,6 +17,7 @@ import 'platform/siri.dart';
 import 'playback/audio_handler.dart';
 import 'playback/spike/playback_spike_screen.dart';
 import 'ui/cassette/spike/cassette_spike_screen.dart';
+import 'platform/app_icon.dart';
 import 'providers.dart';
 import 'sync/sync_providers.dart';
 import 'ui/home_screen.dart';
@@ -82,6 +83,11 @@ Future<void> main() async {
     container.read(syncServiceProvider);
   } catch (e) {
     debugPrint('Could not start sync: $e');
+  }
+  // The Mac's Dock icon lasts only while running, so put it back.
+  if (Platform.isMacOS && settings.appIcon != AppIconChoice.original.name) {
+    unawaited(applyAppIcon(AppIconChoice.values.asNameMap()[settings.appIcon] ?? AppIconChoice.original)
+        .catchError((Object e) => debugPrint('Could not set the icon: $e')));
   }
   runApp(UncontrolledProviderScope(container: container, child: const CassetteApp()));
 }
